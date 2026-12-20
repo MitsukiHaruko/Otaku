@@ -2124,3 +2124,11 @@ msgstr ""
 msgctxt "#30546"
 msgid "SeaDex release could not be played"
 msgstr ""
+
+msgctxt "#30547"
+msgid "Check for Watchlist Changes Automatically"
+msgstr ""
+
+msgctxt "#30548"
+msgid "Checks every 5 minutes whether your watchlist changed elsewhere, such as on the website, and refreshes the lists and supporting home screen widgets if it did. Pauses during playback and the screensaver."
+msgstr ""

@@ -2271,6 +2271,11 @@
 						<dependency type="visible" setting="watchlist.update.enabled">true</dependency>
 					</dependencies>
 				</setting>
+				<setting id="watchlist.autorefresh" type="boolean" label="30547" help="30548">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="watchlist.update.percent" type="integer" label="30159" help="30160">
 					<level>0</level>
 					<default>80</default>
