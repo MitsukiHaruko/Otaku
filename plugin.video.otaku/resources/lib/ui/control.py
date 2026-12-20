@@ -643,10 +643,12 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
         fanart_mal_ids = None
         fanart_selections = None
 
+    backgrounds = []
     if not art.get('fanart') or not artwork_fanart_enabled:
         art['fanart'] = OTAKU_FANART
     else:
         if isinstance(art['fanart'], list):
+            backgrounds = art['fanart']
             if fanart_select_enabled:
                 if info.get('UniqueIDs', {}).get('mal_id'):
                     mal_id = str(info["UniqueIDs"]["mal_id"])
@@ -654,7 +656,7 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
                     # Check cache first
                     cache_key = f"fanart_{mal_id}"
                     if cache_key in _artwork_cache:
-                        art['fanart'] = _artwork_cache[cache_key]
+                        art['fanart'], backgrounds = _artwork_cache[cache_key]
                     else:
                         if fanart_mal_ids is not None:
                             mal_ids = fanart_mal_ids
@@ -670,12 +672,14 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
                         except (ValueError, IndexError):
                             pass
 
-                        from resources.lib.ui.artwork_sources import pick_selected
+                        from resources.lib.ui.artwork_sources import decode_selections, pick_selected
                         selected = pick_selected(fanart_select, art['fanart'])
-                        _artwork_cache[cache_key] = selected
+                        backgrounds = decode_selections(fanart_select) or backgrounds
+                        _artwork_cache[cache_key] = (selected, backgrounds)
                         art['fanart'] = selected
                 else:
                     art['fanart'] = OTAKU_FANART
+                    backgrounds = []
             else:
                 # Use cached random selection if available
                 cache_key = f"fanart_{url}"
@@ -686,6 +690,9 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
                     _artwork_cache[cache_key] = selected
                     art['fanart'] = selected
         # If fanart is already a string (pre-selected), use it directly
+    # The others as fanart1, fanart2, ... for skins that cycle the backgrounds of the selected title
+    for number, url_extra in enumerate([b for b in backgrounds if b and b != art['fanart']][:9], 1):
+        art[f'fanart{number}'] = url_extra
 
     # Check new artwork.clearlogo setting (inverted logic from old clearlogo_disable)
     if not artwork_clearlogo_enabled or not art.get('clearlogo'):
