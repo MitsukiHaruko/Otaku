@@ -2148,3 +2148,7 @@ msgstr ""
 msgctxt "#30552"
 msgid "When no episode information is found for a title, start a search by title as soon as you open it instead of only offering it below the episode list."
 msgstr ""
+
+msgctxt "#30553"
+msgid "No description for this episode. About the show:"
+msgstr ""

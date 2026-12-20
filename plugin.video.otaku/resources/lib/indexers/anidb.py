@@ -34,9 +34,17 @@ class ANIDBAPI:
         self.client_name = api_info['client_id']
 
     def get_anidb_id(self, mal_id):
-        meta_ids = database.get_mappings(mal_id, 'mal_id')
-        # The mappings lack the AniDB ID of most adult titles
-        return meta_ids.get('anidb_id') or database.get(_anidb_id_from_mal, ID_CACHE_HOURS, int(mal_id)) or None
+        from resources.lib.ui import artwork_sources
+        mapped = database.get_mappings(mal_id, 'mal_id').get('anidb_id')
+        show = database.get_show(mal_id)
+        kodi_meta = control.safe_call(pickle.loads, show['kodi_meta'], default={}) if show else {}
+        # The mappings lack the AniDB ID of most adult titles and have another show's for some new ones
+        if mapped and not artwork_sources.is_adult(kodi_meta or {}):
+            return mapped
+        linked = database.get(_anidb_id_from_mal, ID_CACHE_HOURS, int(mal_id))
+        if linked is None:
+            return None  # lookup failed: don't risk storing another show's episodes
+        return linked or mapped or None
 
     def get_anime(self, anidb_id):
         """

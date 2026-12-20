@@ -1,3 +1,5 @@
+import itertools
+
 from resources.lib.ui import client, control, database
 
 api_info = database.get_info('TMDB') or {}
@@ -71,25 +73,60 @@ def searchByTitle(title, mtype):
     return None
 
 
-def search_adult_backdrops(titles, year):
-    """Backdrops of an adult anime found by title. TMDB hides adult titles from normal searches.
+def _find_adult(titles, year, animation_only=True):
+    """Search results for an adult anime as (type, result), best first. TMDB hides adult titles from normal searches.
 
     Adult titles are often short or generic, so a result only counts when TMDB marks it as
-    adult animation released within a year of the anime.
+    adult animation released within a year of the anime. Some entries lack the animation genre.
     """
     if not year:
-        return []
+        return
+    seen = set()
     for title in titles:
         for search_type in ('tv', 'movie'):
             params = {'query': title, 'include_adult': 'true', 'api_key': apiKey}
             res = control.safe_json(client.get(f'{baseUrl}search/{search_type}', params=params)) or {}
             for item in (res.get('results') or [])[:5]:
                 released = (item.get('first_air_date') or item.get('release_date') or '')[:4]
-                if (item.get('adult') and 16 in (item.get('genre_ids') or []) and item.get('backdrop_path')
-                        and released.isdigit() and abs(int(released) - int(year)) <= 1):
-                    art = getArt({'themoviedb_id': item['id']}, 'movies' if search_type == 'movie' else 'tv')
-                    return art.get('fanart') or [backgroundPath + item['backdrop_path']]
+                if (item.get('adult') and (16 in (item.get('genre_ids') or []) or not animation_only)
+                        and (search_type, item['id']) not in seen and released.isdigit() and abs(int(released) - int(year)) <= 1):
+                    seen.add((search_type, item['id']))
+                    yield search_type, item
+
+
+def search_adult_backdrops(titles, year):
+    """Backdrops of an adult anime found by title."""
+    for search_type, item in _find_adult(titles, year):
+        if item.get('backdrop_path'):
+            art = getArt({'themoviedb_id': item['id']}, 'movies' if search_type == 'movie' else 'tv')
+            return art.get('fanart') or [backgroundPath + item['backdrop_path']]
     return []
+
+
+def search_adult_episodes(titles, year):
+    """{episode: (title, plot, image, air date)} of an adult anime found by title.
+
+    Takes the first match with descriptions. The caller must compare the air dates.
+    """
+    found = {}
+    for search_type, item in itertools.islice(_find_adult(titles, year, animation_only=False), 5):
+        if search_type == 'movie':
+            image = thumbPath + item['backdrop_path'] if item.get('backdrop_path') else None
+            episodes = {1: (None, item.get('overview'), image, item.get('release_date'))}
+            if item.get('overview'):
+                return episodes
+            found = found or episodes
+            continue
+        season = control.safe_json(client.get(f'{baseUrl}tv/{item["id"]}/season/1', params={'api_key': apiKey})) or {}
+        episodes = {}
+        for ep in season.get('episodes') or []:
+            number, name = ep.get('episode_number'), ep.get('name')
+            image = thumbPath + ep['still_path'] if ep.get('still_path') else None
+            episodes[number] = (None if name == f'Episode {number}' else name, ep.get('overview'), image, ep.get('air_date'))
+        if any(plot for _, plot, _, _ in episodes.values()):
+            return episodes
+        found = found or episodes
+    return found
 
 
 def get_episode_titles(tmdb_id, season_number, episode_number):

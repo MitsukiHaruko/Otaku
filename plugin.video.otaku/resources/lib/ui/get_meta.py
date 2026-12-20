@@ -339,6 +339,12 @@ def adult_backgrounds(mal_id):
     return [(url, 'TMDb (adult)') for url in urls or []]
 
 
+def adult_episode_details(mal_id):
+    """{episode: (title, plot, image, air date)} from TMDb for an adult title, {} for any other show."""
+    adult = _adult_details(mal_id, database.get_mappings(mal_id, 'mal_id'))
+    return tmdb.search_adult_episodes(*adult) if adult else {}
+
+
 def _fallback_backgrounds(mal_id, mtype, limit, fetch_series, current, adult=None, meta_ids=None, banner=None):
     """Backgrounds for a show without any from the preferred provider: the other providers, TMDb's
     adult titles, the series' art from an earlier season, Simkl, Kitsu's wide banner and last

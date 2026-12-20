@@ -7,7 +7,7 @@ FINISHED = ('FINISHED', 'Finished Airing')
 AIRING = ('RELEASING', 'Currently Airing')
 NO_EPISODES_HOURS = 6  # how long to remember that no source had episodes for a show
 
-EPISODE_DETAILS_HOURS = 24  # how long AniZip's episode details are kept, so gaps of new episodes get filled
+EPISODE_DETAILS_HOURS = 24  # how long episode details from other sources are kept, so gaps of new episodes get filled
 
 # Lazy browser initialization for improved startup performance
 _BROWSER_INSTANCE = None
@@ -54,7 +54,17 @@ def get_anime_init(mal_id):
             return [], 'episodes'
 
     data = _find_episodes(mal_id, show, show_meta)
-    control.safe_call(_fill_episode_gaps, mal_id, data, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
+    from resources.lib.ui import artwork_sources
+    kodi_meta = control.safe_call(pickle.loads, show['kodi_meta'], default={}) or {}
+    adult = artwork_sources.is_adult(kodi_meta)
+    control.safe_call(_fill_episode_gaps, mal_id, data, _anizip_details, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
+    if adult:
+        from resources.lib.ui import get_meta
+        if not any(row['anidb_ep_id'] for row in database.get_episode_list(mal_id)):  # else AniDB's details are there already
+            control.safe_call(_fill_episode_gaps, mal_id, data, _anidb_details, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
+        control.safe_call(_fill_episode_gaps, mal_id, data, get_meta.adult_episode_details, dates_required=True,
+                          log_msg=f'Filling adult episode gaps failed for MAL {mal_id}')
+        _describe_by_show(data, kodi_meta.get('plot'))
     _fill_backgrounds(data, show_meta)
     return data, 'episodes'
 
@@ -85,8 +95,8 @@ def _find_episodes(mal_id, show, show_meta):
     if control.getBool('override.meta.api'):
         sources = [control.getSetting('meta.api')]
     elif artwork_sources.is_adult(kodi_meta):
-        # AniDB knows nearly every adult title; MAL's episode lists for them are often incomplete
-        sources = ['simkl', 'anizip', 'anidb', 'jikanmoe', 'kitsu']
+        # AniDB knows nearly every adult title; the other lists are often incomplete or of another show
+        sources = ['anidb', 'simkl', 'anizip', 'jikanmoe', 'kitsu']
     else:
         sources = ['simkl', 'anizip', 'jikanmoe', 'anidb', 'kitsu']
 
@@ -176,6 +186,15 @@ def _anizip_details(mal_id):
     return details
 
 
+def _anidb_details(mal_id):
+    """{episode: (title, plot, image, air date)} from AniDB, or None when it has no episodes."""
+    from resources.lib.indexers.anidb import ANIDBAPI
+    api = ANIDBAPI()
+    episodes = api.get_episode_meta(mal_id)['episodes'] if api.get_anidb_id(mal_id) else []
+    return {ep['episode']: (None if ep['title'] == f'Episode {ep["episode"]}' else ep['title'], ep['summary'], None, ep['airdate'])
+            for ep in episodes} or None
+
+
 def _episode_gaps(number, info, image):
     """Which of title, plot and image a stored episode lacks."""
     gaps = []
@@ -188,8 +207,12 @@ def _episode_gaps(number, info, image):
     return gaps
 
 
-def _fill_episode_gaps(mal_id, episodes):
-    """Add titles, descriptions and images the episode source lacked from AniZip, to the stored and the listed episodes."""
+def _fill_episode_gaps(mal_id, episodes, source, dates_required=False):
+    """Add titles, descriptions and images the episode source lacked to the stored and the listed episodes.
+
+    source(mal_id) returns {episode: (title, plot, image, air date)}. With dates_required only episodes
+    with the same air date count, for a source whose show was found by its title.
+    """
     rows = {}
     for row in database.get_episode_list(mal_id) if episodes else []:
         stored = pickle.loads(row['kodi_meta'])
@@ -197,22 +220,36 @@ def _fill_episode_gaps(mal_id, episodes):
             rows[row['number']] = (row, stored, gaps)
     if not rows:
         return
-    details = database.get(_anizip_details, EPISODE_DETAILS_HOURS, int(mal_id)) or {}
+    details = database.get(source, EPISODE_DETAILS_HOURS, int(mal_id)) or {}
     listed = {ep['info']['episode']: ep for ep in episodes if ep}
     for number, (row, stored, gaps) in rows.items():
         title, plot, image, aired = details.get(number) or (None,) * 4
         dates = _date_part(stored['info'].get('aired')), _date_part(aired)
-        if all(dates) and abs((dates[0] - dates[1]).days) > 3:
+        if not all(dates):
+            if dates_required:
+                continue
+        elif abs((dates[0] - dates[1]).days) > 3:
             continue  # numbered differently there: these are the details of another episode
         found = {key: value for key, value in (('title', title), ('plot', plot), ('image', image)) if value and key in gaps}
+        if aired and not dates[0]:
+            found['aired'] = aired[:10]
         if not found:
             continue
         _apply_details(stored, found)
         database.update_episode(mal_id, row['season'], number, row['last_updated'], pickle.dumps(stored), row['filler'], row['anidb_ep_id'])
         if number in listed:
             if control.getBool('interface.cleantitles') and listed[number]['info'].get('playcount') != 1:
-                found = {key: value for key, value in found.items() if key == 'image'}  # titles and plots are hidden
+                found = {key: value for key, value in found.items() if key in ('image', 'aired')}  # titles and plots are hidden
             _apply_details(listed[number], found)
+
+
+def _describe_by_show(episodes, plot):
+    """Show the show's description, marked as such, for episodes without their own. Not stored, so a real one can follow."""
+    if not plot or control.getBool('interface.cleantitles'):
+        return
+    for episode in episodes or []:
+        if episode and episode['info'].get('plot') in (None, '', 'No plot available'):
+            episode['info']['plot'] = f'[I]{control.lang(30553)}[/I][CR]{plot}'
 
 
 def _apply_details(episode, found):
@@ -220,6 +257,8 @@ def _apply_details(episode, found):
         episode['name'] = episode['info']['title'] = found['title']
     if 'plot' in found:
         episode['info']['plot'] = found['plot']
+    if 'aired' in found:
+        episode['info']['aired'] = found['aired']
     if 'image' in found:
         episode['image']['icon'] = episode['image']['thumb'] = found['image']
 
