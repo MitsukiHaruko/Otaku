@@ -3965,13 +3965,12 @@
 						<allowempty>true</allowempty>
 					</constraints>
 				</setting>
-				<setting id="last_played_source" type="string" label="" help="">
+				<setting id="smartplay.releases" type="string" label="" help="">
 					<level>4</level>
-					<default>0</default>
-				</setting>
-				<setting id="last_watched_series" type="string" label="" help="">
-					<level>4</level>
-					<default>0</default>
+					<default/>
+					<constraints>
+						<allowempty>true</allowempty>
+					</constraints>
 				</setting>
 				<setting id="addon.last_watched" type="string" label="" help="">
 					<level>4</level>
