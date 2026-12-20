@@ -725,7 +725,8 @@ def _arrange_backgrounds(backgrounds, url, info, prefs):
     start = 0
     if prefs.get('title_page'):
         if prefs['banner_per_episode']:
-            start = max(safe_call(int, (info or {}).get('episode'), default=1) - 1, 0) % len(backgrounds)
+            # Only this one: TMDb Helper shuffles what it cycles through, so the episode's own banner wouldn't come first
+            return [backgrounds[max(safe_call(int, (info or {}).get('episode'), default=1) - 1, 0) % len(backgrounds)]]
     elif prefs['banner_cycle'] > 1:
         start = _artwork_cache.setdefault(f'fanart_{url}', random.randrange(len(backgrounds))) % len(backgrounds)
     return (backgrounds[start:] + backgrounds[:start])[:prefs['banner_cycle']]

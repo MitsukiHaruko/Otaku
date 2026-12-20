@@ -2282,7 +2282,7 @@ msgid "Cycle Banners"
 msgstr ""
 
 msgctxt "#30586"
-msgid "On the home screen and on a title's page. The selected title changes its banner every 10 seconds, in skins that support it (with TMDb Helper). Off: the banner stays the same."
+msgid "The selected title changes its banner every 10 seconds, in skins that support it (with TMDb Helper). On a title's page only when all episodes have the same banner. Off: the banner stays the same."
 msgstr ""
 
 msgctxt "#30587"
@@ -2298,5 +2298,5 @@ msgid "Different Banner for Every Episode"
 msgstr ""
 
 msgctxt "#30590"
-msgid "On a title's page. When there are more episodes than banners, the banners repeat. Off: all episodes have the same banner."
+msgid "On a title's page. Every episode keeps its own banner, without cycling. When there are more episodes than banners, the banners repeat. Off: all episodes have the same banner, or cycle through them."
 msgstr ""
