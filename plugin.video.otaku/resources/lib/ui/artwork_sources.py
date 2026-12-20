@@ -17,6 +17,7 @@ from resources.lib.ui import client, control, database, utils
 
 ANILIST_URL = 'https://graphql.anilist.co'
 KITSU_URL = 'https://kitsu.io/api/edge/anime/'
+SIMKL_URL = 'https://api.simkl.com/'
 MAX_PREQUEL_HOPS = 8
 # Keeps the pickers short enough to scroll with a remote.
 MAX_PER_SOURCE = 20
@@ -87,6 +88,41 @@ def anilist_images(mal_id):
     return {'banner': media.get('bannerImage'), 'poster': (media.get('coverImage') or {}).get('extraLarge')}
 
 
+def simkl_background(mal_id):
+    """Simkl's 1920x1080 background for a show, or None. Covers many adult titles."""
+    client_id = (database.get_info('Simkl') or {}).get('client_id')
+    if not client_id:
+        return None
+    found = control.safe_json(client.get(f'{SIMKL_URL}search/id', params={'mal': mal_id, 'client_id': client_id}))
+    simkl_id = (found[0].get('ids') or {}).get('simkl') if isinstance(found, list) and found else None
+    if not simkl_id:
+        return None
+    show = control.safe_json(client.get(f'{SIMKL_URL}anime/{simkl_id}', params={'extended': 'full', 'client_id': client_id}))
+    image = show.get('fanart') if isinstance(show, dict) else None
+    return f'https://wsrv.nl/?url=https://simkl.in/fanart/{image}_medium.webp' if image else None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  Adult titles
+# ═══════════════════════════════════════════════════════════════════════════
+
+def is_adult(anime):
+    """True for an adult title, from an AniList/MAL entry or a stored show."""
+    if anime.get('isAdult'):
+        return True
+    genres = anime.get('genres') or anime.get('genre') or []
+    return any((g.get('name') if isinstance(g, dict) else g) == 'Hentai' for g in genres)
+
+
+def release_year(anime):
+    """Release year from an AniList/MAL entry or a stored show, or None."""
+    year = (anime.get('startDate') or {}).get('year') or anime.get('year')
+    if not year:
+        aired = anime.get('aired')
+        year = str((aired.get('from') if isinstance(aired, dict) else None) or anime.get('start_date') or '')[:4]
+    return int(year) if str(year).isdigit() else None
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 #  Picker candidates
 # ═══════════════════════════════════════════════════════════════════════════
@@ -134,6 +170,10 @@ def background_choices(mal_id, mtype='tv', stored=None):
     for ids, scope in ((own, ''), (series, ' (series)')):
         for name, art in _provider_art(ids, mtype):
             _add_many(choices, art.get('fanart'), f'{name}{scope}')
+    from resources.lib.ui import get_meta
+    for url, label in get_meta.adult_backgrounds(mal_id):
+        _add(choices, url, label)
+    _add(choices, control.safe_call(simkl_background, mal_id, log_msg='Simkl image fetch failed'), 'Simkl')
     kitsu = control.safe_call(kitsu_images, mal_id, default={}, log_msg='Kitsu image fetch failed') or {}
     if kitsu.get('cover'):
         url, width, height = kitsu['cover']

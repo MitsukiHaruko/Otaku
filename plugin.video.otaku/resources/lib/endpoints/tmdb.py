@@ -69,6 +69,27 @@ def searchByTitle(title, mtype):
     return None
 
 
+def search_adult_backdrops(titles, year):
+    """Backdrops of an adult anime found by title. TMDB hides adult titles from normal searches.
+
+    Adult titles are often short or generic, so a result only counts when TMDB marks it as
+    adult animation released within a year of the anime.
+    """
+    if not year:
+        return []
+    for title in titles:
+        for search_type in ('tv', 'movie'):
+            params = {'query': title, 'include_adult': 'true', 'api_key': apiKey}
+            res = control.safe_json(client.get(f'{baseUrl}search/{search_type}', params=params)) or {}
+            for item in (res.get('results') or [])[:5]:
+                released = (item.get('first_air_date') or item.get('release_date') or '')[:4]
+                if (item.get('adult') and 16 in (item.get('genre_ids') or []) and item.get('backdrop_path')
+                        and released.isdigit() and abs(int(released) - int(year)) <= 1):
+                    art = getArt({'themoviedb_id': item['id']}, 'movies' if search_type == 'movie' else 'tv')
+                    return art.get('fanart') or [backgroundPath + item['backdrop_path']]
+    return []
+
+
 def get_episode_titles(tmdb_id, season_number, episode_number):
     params = {
         'include_image_language': 'en,ja,null',

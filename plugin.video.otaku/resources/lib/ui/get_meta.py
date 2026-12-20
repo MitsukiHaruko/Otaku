@@ -42,25 +42,25 @@ def collect_meta(anime_list):
                 mtype = 'movies'
             else:
                 mtype = 'tv'
-            anime_to_fetch.append((mal_id, mtype))
+            anime_to_fetch.append((mal_id, mtype, anime))
 
     # Fetch metadata in parallel with controlled thread pool (max 8 workers)
     if anime_to_fetch:
         # Fetch AniList banners in batch if enabled
         banner_map = {}
         if control.getBool('artwork.banner'):
-            mal_ids = [mal_id for mal_id, _ in anime_to_fetch]
+            mal_ids = [mal_id for mal_id, _, _ in anime_to_fetch]
             from resources.lib.endpoints.anilist import Anilist
             anilist = Anilist()
             banner_map = anilist.get_banners_batch(mal_ids)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=control.max_threads) as executor:
-            futures = [executor.submit(update_meta, mal_id, mtype, banner_map.get(mal_id)) for mal_id, mtype in anime_to_fetch]
+            futures = [executor.submit(update_meta, mal_id, mtype, banner_map.get(mal_id), anime) for mal_id, mtype, anime in anime_to_fetch]
             # Wait for all to complete
             concurrent.futures.wait(futures)
 
 
-def update_meta(mal_id, mtype='tv', anilist_banner=None):
+def update_meta(mal_id, mtype='tv', anilist_banner=None, anime=None):
     """
     Fetch and combine artwork from all providers (Fanart.tv, TMDB, TVDB)
     Respects artwork settings for provider preference and limits
@@ -69,6 +69,7 @@ def update_meta(mal_id, mtype='tv', anilist_banner=None):
         mal_id: MyAnimeList ID
         mtype: Media type ('tv' or 'movies')
         anilist_banner: AniList banner URL (from batch fetch) or None
+        anime: the AniList/MAL entry being listed, used to recognise adult titles
     """
     meta_ids = database.get_mappings(mal_id, 'mal_id')
 
@@ -137,8 +138,10 @@ def update_meta(mal_id, mtype='tv', anilist_banner=None):
         anilist_banner=anilist_banner
     )
 
+    adult = _adult_details(mal_id, meta_ids, anime)
+
     # Title-based artwork search fallback when ID lookups produced no useful artwork
-    if not combined_art.get('fanart') and not combined_art.get('thumb') and control.getBool('artwork.titlesearch'):
+    if not combined_art.get('fanart') and not combined_art.get('thumb') and not adult and control.getBool('artwork.titlesearch'):
         titles = _artwork_search_titles(mal_id, meta_ids)
         if titles:
             control.log(f"Artwork: ID lookup returned no art for mal_id={mal_id}, trying title search: {titles}")
@@ -189,7 +192,7 @@ def update_meta(mal_id, mtype='tv', anilist_banner=None):
             clearart_enabled=artwork_clearart_enabled,
             banner_enabled=artwork_banner_enabled,
             landscape_enabled=artwork_landscape_enabled,
-        ), current=combined_art))
+        ), current=combined_art, adult=adult, meta_ids=meta_ids, banner=anilist_banner))
     combined_art[SERIES_CHECKED] = True
 
     database.update_show_meta(mal_id, meta_ids, combined_art)
@@ -236,7 +239,7 @@ def _search_title_ids(api, titles, mtype, name):
 
 # Marks show art that already went through the series/Kitsu fallback, so shows stored
 # before the fallback existed are fetched once more instead of keeping the cover.
-SERIES_CHECKED = 'series_art_checked'
+SERIES_CHECKED = 'wide_art_checked'
 
 
 def _needs_meta(mal_id):
@@ -263,11 +266,45 @@ def _fetch_with_ids(ids, mtype, preference, limit):
     return results.get(fanart.getArt, {}), results.get(tmdb.getArt, {}), results.get(tvdb.getArt, {})
 
 
-def _fallback_backgrounds(mal_id, mtype, limit, fetch_series, current):
-    """Backgrounds for a show whose own IDs found none: the series' art from an earlier
-    season, else Kitsu's wide banner. Returns art keys to add (never overwrites)."""
+def _adult_details(mal_id, meta_ids, anime=None):
+    """(titles, year) for an adult title, else None. Uses the listed entry and the stored show."""
+    from resources.lib.ui import artwork_sources
+    entries = [anime or {}]
+    show = database.get_show(mal_id)
+    if show and show.get('kodi_meta'):
+        import pickle
+        entries.append(control.safe_call(pickle.loads, show['kodi_meta'], default={}) or {})
+    if not any(artwork_sources.is_adult(entry) for entry in entries):
+        return None
+    title = entries[0].get('title')
+    titles = [title.get('romaji'), title.get('english')] if isinstance(title, dict) else [title]
+    titles += _artwork_search_titles(mal_id, meta_ids or {})
+    year = next(filter(None, map(artwork_sources.release_year, entries)), None)
+    return list(dict.fromkeys(t for t in titles if t))[:5], year
+
+
+def adult_backgrounds(mal_id):
+    """(url, label) of TMDb's backgrounds for an adult title, [] for any other show."""
+    adult = _adult_details(mal_id, database.get_mappings(mal_id, 'mal_id'))
+    urls = control.safe_call(tmdb.search_adult_backdrops, *adult, default=[], log_msg='TMDB adult search failed') if adult else []
+    return [(url, 'TMDb (adult)') for url in urls or []]
+
+
+def _fallback_backgrounds(mal_id, mtype, limit, fetch_series, current, adult=None, meta_ids=None, banner=None):
+    """Backgrounds for a show without any from the preferred provider: the other providers, TMDb's
+    adult titles, the series' art from an earlier season, Simkl, Kitsu's wide banner and last
+    AniList's banner. Returns art keys to add (never overwrites)."""
     from resources.lib.ui import artwork_sources
     added = {}
+    for getter in (tmdb.getArt, tvdb.getArt):
+        art = control.safe_call(getter, meta_ids or {}, mtype, limit=limit, default={}, log_msg='Artwork fetch failed') or {}
+        # Only backgrounds: the thumbs of these providers are posters
+        if art.get('fanart'):
+            return {'fanart': art['fanart']}
+    if adult:
+        urls = control.safe_call(tmdb.search_adult_backdrops, *adult, default=[], log_msg='TMDB adult search failed')
+        if urls:
+            return {'fanart': urls[:limit] if limit else urls}
     series_ids = control.safe_call(artwork_sources.find_series_ids, mal_id, default={}, log_msg='Series ID lookup failed')
     if series_ids:
         series_art = fetch_series(series_ids) or {}
@@ -275,9 +312,15 @@ def _fallback_backgrounds(mal_id, mtype, limit, fetch_series, current):
             if value and not current.get(key):
                 added[key] = value
     if not added.get('fanart'):
+        simkl = control.safe_call(artwork_sources.simkl_background, mal_id, log_msg='Simkl image fetch failed')
+        if simkl:
+            added['fanart'] = [simkl]
+    if not added.get('fanart'):
         kitsu = control.safe_call(artwork_sources.kitsu_images, mal_id, default={}, log_msg='Kitsu image fetch failed') or {}
         if kitsu.get('cover'):
             added['fanart'] = [kitsu['cover'][0]]
+    if not added.get('fanart') and banner:
+        added['fanart'] = [banner]
     return added
 
 
