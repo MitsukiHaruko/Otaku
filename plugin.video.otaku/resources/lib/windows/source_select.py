@@ -176,6 +176,7 @@ class SourceSelect(BaseWindow):
                     self.resolve_item(True)
 
     def resolve_item(self, pack_select=False):
+        pack_select = pack_select or self.actionArgs.get('pack_select', False)
         if control.getBool('general.autotrynext') and not pack_select:
             sources = self.displayed_sources[self.position:]
         else:

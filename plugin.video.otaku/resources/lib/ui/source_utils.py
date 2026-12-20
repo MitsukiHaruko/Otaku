@@ -437,7 +437,8 @@ def get_best_match(dict_key, dictionary_list, episode, pack_select=False, filena
         i['regex_matches'] = regex.findall(path)
         files.append(i)
     if pack_select:
-        files = user_select(files, dict_key)
+        if pack_select != 'auto' or len(files) != 1:  # 'auto': only ask when there is a choice
+            files = user_select(files, dict_key)
     else:
         videos = files
         files = [i for i in videos if len(i['regex_matches']) > 0]

@@ -521,8 +521,18 @@ def open_anime_statistics(mal_id):
 @Route('animes/*')
 def ANIMES_PAGE(payload, params):
     mal_id, eps_watched = payload.rsplit("/")
-    anime_general, content = MetaBrowser.get_anime_init(mal_id)
-    control.draw_items(anime_general, content)
+    draw_episode_page(mal_id, f'animes/{payload}')
+
+
+def draw_episode_page(mal_id, route):
+    """Show a title's episodes. Without episode information, optionally go straight to a search by title."""
+    path = control.addon_url(route).rstrip('/')
+    # Only when the user opens the page: not for widgets, other apps or a refresh of the open page
+    auto_search = control.getBool('interface.title.search') and control.folder_path() != path
+    items, content, no_episode_info = MetaBrowser.get_episode_page(mal_id)
+    control.draw_items(items, content)
+    if auto_search and no_episode_info and control.wait_for_folder(path):
+        control.execute(f'RunPlugin({control.addon_url(MetaBrowser.title_search_url(mal_id))})')
 
 
 @Route('trailers_play/*')
@@ -1278,7 +1288,8 @@ def PLAY(payload, params):
 @Route('play_movie/*')
 def PLAY_MOVIE(payload, params):
     mal_id, eps_watched = payload.rsplit("/")
-    source_select = bool(params.get('source_select'))
+    title_search = bool(params.get('title_search'))
+    source_select = title_search or bool(params.get('source_select'))
     rescrape = bool(params.get('rescrape'))
     show_all_sources = bool(params.get('show_all_sources'))
     resume = params.get('resume')
@@ -1287,8 +1298,9 @@ def PLAY_MOVIE(payload, params):
     # Populate params with movie metadata from database if not already present
     # This ensures metadata is available even when playing from Information dialog
     if not params.get('name'):
-        from resources.lib.OtakuBrowser import OtakuBrowser
-        OtakuBrowser().get_anime_data(mal_id)
+        if not (title_search and database.get_show(mal_id) and database.get_show_meta(mal_id)):
+            from resources.lib.OtakuBrowser import OtakuBrowser
+            OtakuBrowser().get_anime_data(mal_id)
         anime_meta = database.get_show_meta(mal_id)
         anime_data = database.get_show(mal_id)
         kodi_meta = pickle.loads(anime_data['kodi_meta'])
@@ -1313,6 +1325,12 @@ def PLAY_MOVIE(payload, params):
     sources = MetaBrowser.get_sources(mal_id, 1, 'movie', rescrape, source_select)
     if sources:
         _mock_args = {'mal_id': mal_id, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
+        if title_search:
+            # The release can hold any episode: let the user pick the file, and only track progress
+            # when there is just one episode it can be
+            show = database.get_show(mal_id)
+            episodes = pickle.loads(show['kodi_meta']).get('episodes') if show else None
+            _mock_args.update(pack_select='auto', untracked=str(episodes) != '1')
         if not (source_select or rescrape or show_all_sources) and seadex_select.play(mal_id, sources, _mock_args):
             return control.exit_code()
 

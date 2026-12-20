@@ -2,6 +2,7 @@ import pickle
 import datetime
 import xml.etree.ElementTree as ET
 import random
+import re
 
 from functools import partial
 from resources.lib.ui import client, database, control, utils
@@ -10,29 +11,41 @@ from resources.lib import indexers
 BAN_CACHE_KEY = 'anidb_banned'
 BAN_COOLDOWN_HOURS = 24
 STALE_SLOT_SECONDS = 60  # a claimed slot this far ahead is left over from a clock change
+PROXY_URL = 'https://proxy.ani.zip/httpapi'  # caching AniDB proxy run by AniZip
+DIRECT_URL = 'http://api.anidb.net:9001/httpapi'
+ID_CACHE_HOURS = 24 * 30
+
+
+def _anidb_id_from_mal(mal_id):
+    """AniDB ID from the links on the show's MAL page: 0 without a link, None when the request failed."""
+    links = utils._mal_data(f'anime/{mal_id}/external')
+    if links is None:
+        return None
+    for link in links:
+        found = re.search(r'anidb\.net/.*?(?:aid=|/anime/|/a)(\d+)', (link or {}).get('url') or '')
+        if found:
+            return int(found.group(1))
+    return 0
 
 
 class ANIDBAPI:
     def __init__(self):
         api_info = database.get_info('AniDB')
         self.client_name = api_info['client_id']
-        self.base_url = 'http://api.anidb.net:9001/httpapi'
 
     def get_anidb_id(self, mal_id):
         meta_ids = database.get_mappings(mal_id, 'mal_id')
-        return meta_ids.get('anidb_id')
+        # The mappings lack the AniDB ID of most adult titles
+        return meta_ids.get('anidb_id') or database.get(_anidb_id_from_mal, ID_CACHE_HOURS, int(mal_id)) or None
 
     def get_anime(self, anidb_id):
         """
         The AniDB anime XML response, at most one request every 4 seconds.
 
-        Returns None without a request when AniDB banned us recently.
+        Asks AniZip's proxy first and AniDB itself only when the proxy fails. Returns None when
+        that fails too, or when AniDB banned us recently.
         """
         import time
-        banned = database.cache_get(BAN_CACHE_KEY)
-        if banned and database.is_cache_valid(banned['date'], BAN_COOLDOWN_HOURS):
-            control.log('AniDB: skipping request, banned recently', 'warning')
-            return None
         # Use Kodi settings for persistent rate limiting. The slot is claimed before sleeping,
         # so widgets loading at the same time still send their requests 4 seconds apart.
         now = int(time.time())
@@ -50,7 +63,15 @@ class ANIDBAPI:
             'protover': 1,
             'aid': anidb_id
         }
-        response = client.get(self.base_url, params=params)
+        response = client.get(PROXY_URL, params=params, timeout=10)
+        if response and '<anime' in (response.text or '')[:200]:
+            return response
+        control.log('AniDB: proxy failed, asking AniDB directly', 'warning')
+        banned = database.cache_get(BAN_CACHE_KEY)
+        if banned and database.is_cache_valid(banned['date'], BAN_COOLDOWN_HOURS):
+            control.log('AniDB: skipping request, banned recently', 'warning')
+            return None
+        response = client.get(DIRECT_URL, params=params)
         if response and '<error' in (response.text or '')[:200] and 'banned' in response.text.lower():
             control.log('AniDB: client banned, pausing AniDB requests for a day', 'warning')
             database.cache_insert(BAN_CACHE_KEY, '1')
@@ -185,7 +206,11 @@ class ANIDBAPI:
         title_list = [name['name'] for name in result.get('alt_titles', [])]
         season = utils.resolve_season(title_list, mal_id)[0]
 
-        result_ep = result['episodes']
+        # AniDB lists a film's discs as extra episodes and groups some OVAs that MAL lists separately
+        result_ep = sorted(result['episodes'], key=lambda x: x['episode'])
+        kodi_meta = pickle.loads(database.get_show(mal_id)['kodi_meta'])
+        if kodi_meta.get('episodes') and kodi_meta.get('status') in ('FINISHED', 'Finished Airing'):
+            result_ep = result_ep[:int(kodi_meta['episodes'])]
         mapfunc = partial(self.parse_episode_view, mal_id=mal_id, season=season, poster=poster, fanart=fanart, clearart=clearart, clearlogo=clearlogo, eps_watched=eps_watched, update_time=update_time, tvshowtitle=tvshowtitle, dub_data=dub_data, filler_data=filler_data)
         # Parallelize episode parsing for faster processing
         all_results = utils.parallel_process(result_ep, mapfunc)

@@ -2132,3 +2132,19 @@ msgstr ""
 msgctxt "#30548"
 msgid "Checks every 2 minutes whether your watchlist changed elsewhere, such as on the website, and refreshes the lists and supporting home screen widgets if it did. Stops after 3 checks without any input until you use Kodi again. Pauses during playback and the screensaver."
 msgstr ""
+
+msgctxt "#30549"
+msgid "Search by Title"
+msgstr ""
+
+msgctxt "#30550"
+msgid "No episode information was found. Searches for releases by the title alone and lets you pick the file to play."
+msgstr ""
+
+msgctxt "#30551"
+msgid "Search by Title When Episodes Are Unknown"
+msgstr ""
+
+msgctxt "#30552"
+msgid "When no episode information is found for a title, start a search by title as soon as you open it instead of only offering it below the episode list."
+msgstr ""

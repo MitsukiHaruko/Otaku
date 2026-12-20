@@ -62,6 +62,7 @@ class Resolver(BaseWindow):
         self.context = actionArgs.get('context')
         self.silent = actionArgs.get('silent')
         self.params = actionArgs.get('params', {})
+        self.untracked = actionArgs.get('untracked')  # episode unknown: leave the watch progress alone
         self.abort = False
         self._bad_link_notified = False
 
@@ -293,7 +294,7 @@ class Resolver(BaseWindow):
             ch = link_info.get('chapters') if isinstance(link_info, dict) else None
             player.WatchlistPlayer().handle_player(
                 self.mal_id,
-                watchlist_update_episode,
+                None if self.untracked else watchlist_update_episode,
                 self.episode,
                 self.resume,
                 self.params.get('path', ''),

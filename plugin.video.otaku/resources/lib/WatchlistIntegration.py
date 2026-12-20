@@ -103,8 +103,8 @@ def WATCHLIST_TO_EP(payload, params):
     kodi_meta['eps_watched'] = eps_watched
     database.update_kodi_meta(mal_id, kodi_meta)
 
-    anime_general, content_type = MetaBrowser.get_anime_init(mal_id)
-    control.draw_items(anime_general, content_type)
+    from resources.lib.Main import draw_episode_page
+    draw_episode_page(mal_id, f'watchlist_to_ep/{payload}')
 
 
 @Route('watchlist_manager/*')

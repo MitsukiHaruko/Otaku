@@ -431,6 +431,20 @@ def addon_url(url):
     return f"plugin://{ADDON_ID}/{url}"
 
 
+def folder_path():
+    """Plugin path of the list that is open, without parameters and trailing slash."""
+    return xbmc.getInfoLabel('Container.FolderPath').split('?')[0].rstrip('/')
+
+
+def wait_for_folder(path, timeout=5000):
+    """True once the list at *path* is open in a media window, False if it isn't within *timeout* ms."""
+    for _ in range(timeout // 100):
+        if xbmc.getCondVisibility('Window.IsMedia') and folder_path() == path:
+            return True
+        xbmc.sleep(100)
+    return False
+
+
 def get_plugin_url(url):
     addon_base = addon_url('')
     return url[len(addon_base):]

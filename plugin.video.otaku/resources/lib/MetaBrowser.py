@@ -3,6 +3,10 @@ import pickle
 
 from resources.lib.ui import control, database, utils
 
+FINISHED = ('FINISHED', 'Finished Airing')
+AIRING = ('RELEASING', 'Currently Airing')
+NO_EPISODES_HOURS = 6  # how long to remember that no source had episodes for a show
+
 # Lazy browser initialization for improved startup performance
 _BROWSER_INSTANCE = None
 
@@ -47,49 +51,113 @@ def get_anime_init(mal_id):
         if not show_meta or not show:
             return [], 'episodes'
 
-    if control.getBool('override.meta.api'):
-        # Import only the specified indexer when override is enabled
-        meta_api = control.getSetting('meta.api')
-        if meta_api == 'simkl':
-            from resources.lib.indexers import simkl
-            data = simkl.SIMKLAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'anizip':
-            from resources.lib.indexers import anizip
-            data = anizip.ANIZIPAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'jikanmoe':
-            from resources.lib.indexers import jikanmoe
-            data = jikanmoe.JikanAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'anidb':
-            from resources.lib.indexers import anidb
-            data = anidb.ANIDBAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'kitsu':
-            from resources.lib.indexers import kitsu
-            data = kitsu.KitsuAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'otaku':
-            from resources.lib.indexers import otaku
-            data = otaku.OtakuAPI().get_episodes(mal_id, show_meta)
-        else:
-            data = None
-    else:
-        # Fallback chain - import indexers one by one as needed
-        from resources.lib.indexers import simkl
-        data = simkl.SIMKLAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import anizip
-            data = anizip.ANIZIPAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import jikanmoe
-            data = jikanmoe.JikanAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import anidb
-            data = anidb.ANIDBAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import kitsu
-            data = kitsu.KitsuAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            data = []
+    data = _find_episodes(mal_id, show, show_meta)
     _fill_backgrounds(data, show_meta)
     return data, 'episodes'
+
+
+def _episodes_from(source, mal_id, show_meta):
+    # Imported one by one as needed
+    if source == 'simkl':
+        from resources.lib.indexers.simkl import SIMKLAPI as api
+    elif source == 'anizip':
+        from resources.lib.indexers.anizip import ANIZIPAPI as api
+    elif source == 'jikanmoe':
+        from resources.lib.indexers.jikanmoe import JikanAPI as api
+    elif source == 'anidb':
+        from resources.lib.indexers.anidb import ANIDBAPI as api
+    elif source == 'kitsu':
+        from resources.lib.indexers.kitsu import KitsuAPI as api
+    elif source == 'otaku':
+        from resources.lib.indexers.otaku import OtakuAPI as api
+    else:
+        return []
+    return api().get_episodes(mal_id, show_meta)
+
+
+def _find_episodes(mal_id, show, show_meta):
+    """Episodes from the first source that has any, else the stored or plainly numbered ones."""
+    from resources.lib.ui import artwork_sources
+    kodi_meta = control.safe_call(pickle.loads, show['kodi_meta'], default={}) or {}
+    if control.getBool('override.meta.api'):
+        sources = [control.getSetting('meta.api')]
+    elif artwork_sources.is_adult(kodi_meta):
+        # AniDB knows nearly every adult title; MAL's episode lists for them are often incomplete
+        sources = ['simkl', 'anizip', 'anidb', 'jikanmoe', 'kitsu']
+    else:
+        sources = ['simkl', 'anizip', 'jikanmoe', 'anidb', 'kitsu']
+
+    stored = database.get_episode_list(mal_id)
+    cache_key = f'no_episodes_{mal_id}_{"_".join(sources)}'
+    if not stored:
+        checked = database.cache_get(cache_key)
+        if checked and database.is_cache_valid(checked['date'], NO_EPISODES_HOURS):
+            return _numbered_episodes(mal_id, kodi_meta, show_meta)
+    for source in sources:
+        # A source that is down or sends something unexpected must not keep the others from being asked
+        data = control.safe_call(_episodes_from, source, mal_id, show_meta, default=[], log_msg=f'{source} episodes failed for MAL {mal_id}')
+        if data:
+            return data
+    if stored:
+        from resources.lib import indexers
+        return indexers.process_episodes(stored, kodi_meta.get('eps_watched'))
+    database.cache_insert(cache_key, '1')
+    return _numbered_episodes(mal_id, kodi_meta, show_meta)
+
+
+def _numbered_episodes(mal_id, kodi_meta, show_meta):
+    """Plain 'Episode N' entries from the show's episode count, so a show no source knows can still be played.
+
+    They are not stored: stored episodes of a finished show are never fetched again.
+    """
+    status = kodi_meta.get('status')
+    if status not in FINISHED and (status not in AIRING or control.getBool('interface.aired_episodes')):
+        return []  # can't tell which episodes are out
+    from resources.lib import indexers
+    count = control.safe_call(int, kodi_meta.get('episodes'), default=0)
+    watched = control.safe_call(int, indexers.get_eps_watched(mal_id, kodi_meta), default=0)
+    art = control.safe_call(pickle.loads, show_meta['art'], default={}) or {}
+    poster = kodi_meta.get('poster')
+    unique_ids = {'mal_id': str(mal_id), **database.get_unique_ids(mal_id, 'mal_id')}
+    items = []
+    for number in range(1, count + 1):
+        info = {
+            'UniqueIDs': unique_ids,
+            'title': f'Episode {number}',
+            'plot': '',
+            'season': 1,
+            'episode': number,
+            'tvshowtitle': kodi_meta.get('title_userPreferred'),
+            'mediatype': 'episode',
+        }
+        if watched >= number:
+            info['playcount'] = 1
+        items.append(utils.allocate_item(f'Episode {number}', f'play/{mal_id}/{number}', False, True, [], poster, info, art.get('fanart'), poster))
+    return items
+
+
+def get_episode_page(mal_id):
+    """(items, content type, whether no episode information was found) for a show's episode list.
+
+    Without episode information a 'Search by title' entry follows the numbered episodes.
+    """
+    data, content = get_anime_init(mal_id)
+    if database.get_episode_list(mal_id):
+        return data, content, False
+    show = database.get_show(mal_id)
+    kodi_meta = pickle.loads(show['kodi_meta']) if show else {}
+    if kodi_meta.get('status') not in FINISHED + AIRING:
+        return data, content, False  # not released yet, or the show couldn't be loaded
+    show_meta = database.get_show_meta(mal_id)
+    art = (pickle.loads(show_meta['art']) or {}) if show_meta else {}
+    poster = kodi_meta.get('poster')
+    info = {'UniqueIDs': {'mal_id': str(mal_id)}, 'title': control.lang(30549), 'plot': control.lang(30550), 'mediatype': 'video'}
+    search = utils.allocate_item(control.lang(30549), title_search_url(mal_id), False, False, [], poster, info, art.get('fanart'), poster)
+    return list(data or []) + [search], content, True
+
+
+def title_search_url(mal_id):
+    return f'play_movie/{mal_id}/?title_search=1'
 
 
 def _fill_backgrounds(episodes, show_meta):
