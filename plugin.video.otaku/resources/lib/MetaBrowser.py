@@ -7,6 +7,8 @@ FINISHED = ('FINISHED', 'Finished Airing')
 AIRING = ('RELEASING', 'Currently Airing')
 NO_EPISODES_HOURS = 6  # how long to remember that no source had episodes for a show
 
+EPISODE_DETAILS_HOURS = 24  # how long AniZip's episode details are kept, so gaps of new episodes get filled
+
 # Lazy browser initialization for improved startup performance
 _BROWSER_INSTANCE = None
 
@@ -52,6 +54,7 @@ def get_anime_init(mal_id):
             return [], 'episodes'
 
     data = _find_episodes(mal_id, show, show_meta)
+    control.safe_call(_fill_episode_gaps, mal_id, data, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
     _fill_backgrounds(data, show_meta)
     return data, 'episodes'
 
@@ -158,6 +161,67 @@ def get_episode_page(mal_id):
 
 def title_search_url(mal_id):
     return f'play_movie/{mal_id}/?title_search=1'
+
+
+def _anizip_details(mal_id):
+    """{episode: (title, plot, image, air date)} from AniZip, or None when the request failed (so it isn't cached)."""
+    from resources.lib.indexers.anizip import ANIZIPAPI
+    result = control.safe_call(ANIZIPAPI().get_anime_info, mal_id, log_msg='AniZip details failed')
+    if not result:
+        return None
+    details = {}
+    for number, ep in (result.get('episodes') or {}).items():
+        if number.isdigit():
+            details[int(number)] = ((ep.get('title') or {}).get('en'), ep.get('overview') or ep.get('summary'), ep.get('image'), ep.get('airDate') or ep.get('airdate'))
+    return details
+
+
+def _episode_gaps(number, info, image):
+    """Which of title, plot and image a stored episode lacks."""
+    gaps = []
+    if info.get('title') in (None, '', f'Episode {number}'):
+        gaps.append('title')
+    if info.get('plot') in (None, '', 'No plot available'):
+        gaps.append('plot')
+    if not image.get('thumb') or image.get('thumb') == image.get('poster'):
+        gaps.append('image')
+    return gaps
+
+
+def _fill_episode_gaps(mal_id, episodes):
+    """Add titles, descriptions and images the episode source lacked from AniZip, to the stored and the listed episodes."""
+    rows = {}
+    for row in database.get_episode_list(mal_id) if episodes else []:
+        stored = pickle.loads(row['kodi_meta'])
+        if gaps := _episode_gaps(row['number'], stored['info'], stored['image']):
+            rows[row['number']] = (row, stored, gaps)
+    if not rows:
+        return
+    details = database.get(_anizip_details, EPISODE_DETAILS_HOURS, int(mal_id)) or {}
+    listed = {ep['info']['episode']: ep for ep in episodes if ep}
+    for number, (row, stored, gaps) in rows.items():
+        title, plot, image, aired = details.get(number) or (None,) * 4
+        dates = _date_part(stored['info'].get('aired')), _date_part(aired)
+        if all(dates) and abs((dates[0] - dates[1]).days) > 3:
+            continue  # numbered differently there: these are the details of another episode
+        found = {key: value for key, value in (('title', title), ('plot', plot), ('image', image)) if value and key in gaps}
+        if not found:
+            continue
+        _apply_details(stored, found)
+        database.update_episode(mal_id, row['season'], number, row['last_updated'], pickle.dumps(stored), row['filler'], row['anidb_ep_id'])
+        if number in listed:
+            if control.getBool('interface.cleantitles') and listed[number]['info'].get('playcount') != 1:
+                found = {key: value for key, value in found.items() if key == 'image'}  # titles and plots are hidden
+            _apply_details(listed[number], found)
+
+
+def _apply_details(episode, found):
+    if 'title' in found:
+        episode['name'] = episode['info']['title'] = found['title']
+    if 'plot' in found:
+        episode['info']['plot'] = found['plot']
+    if 'image' in found:
+        episode['image']['icon'] = episode['image']['thumb'] = found['image']
 
 
 def _fill_backgrounds(episodes, show_meta):
