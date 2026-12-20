@@ -2130,5 +2130,5 @@ msgid "Check for Watchlist Changes Automatically"
 msgstr ""
 
 msgctxt "#30548"
-msgid "Checks every 5 minutes whether your watchlist changed elsewhere, such as on the website, and refreshes the lists and supporting home screen widgets if it did. Pauses during playback and the screensaver."
+msgid "Checks every 2 minutes whether your watchlist changed elsewhere, such as on the website, and refreshes the lists and supporting home screen widgets if it did. Stops after 3 checks without any input until you use Kodi again. Pauses during playback and the screensaver."
 msgstr ""

@@ -197,8 +197,9 @@ def prefetch_watchlist():
         control.log(f'### Watchlist prefetch failed: {e}', 'warning')
 
 
-WATCHLIST_CHECK_INTERVAL = 300  # seconds between checks for remote watchlist changes
-WATCHLIST_BUSY_INTERVAL = 30  # seconds before looking again during playback or the screensaver (no API call)
+WATCHLIST_CHECK_INTERVAL = 120  # seconds between checks for remote watchlist changes
+WATCHLIST_IDLE_CHECKS = 3  # checks without any user input before pausing until the user is back
+WATCHLIST_POLL_INTERVAL = 10  # seconds between looks at the user's activity (local only, no API call)
 # Home window property that changes with the watchlist. A skin widget reloads by itself with it in its path:
 # plugin://<addon id>/next_up?reload=$INFO[Window(Home).Property(<addon id>.watchlist.reload)]
 WATCHLIST_RELOAD_PROPERTY = f'{control.ADDON_ID}.watchlist.reload'
@@ -231,18 +232,34 @@ def check_watchlist_changes(seen):
 
 
 def watch_watchlist_changes():
-    """Keep watchlist widgets up to date while Kodi runs. Idle during playback and the screensaver."""
+    """Keep watchlist widgets up to date while Kodi is in use.
+
+    Stops after a few checks without user input and continues once the user is active again.
+    Also pauses during playback and the screensaver.
+    """
     monitor = xbmc.Monitor()
     player = xbmc.Player()
     seen = {}
-    delay = WATCHLIST_BUSY_INTERVAL
-    while not monitor.waitForAbort(delay):
-        delay = WATCHLIST_CHECK_INTERVAL
+    idle_checks = 0
+    last_check = None
+    last_input = time.monotonic() - xbmc.getGlobalIdleTime()
+    while not monitor.waitForAbort(WATCHLIST_POLL_INTERVAL):
+        now = time.monotonic()
+        # A later input time than before means new input (2 seconds to spare, idle time is in whole seconds)
+        input_time = now - xbmc.getGlobalIdleTime()
+        if input_time > last_input + 2:
+            idle_checks = 0
+            last_input = input_time
+        if idle_checks >= WATCHLIST_IDLE_CHECKS:
+            continue
+        if last_check is not None and now - last_check < WATCHLIST_CHECK_INTERVAL:
+            continue
         if not control.getBool('watchlist.autorefresh'):
             continue
         if player.isPlaying() or xbmc.getCondVisibility('System.ScreenSaverActive'):
-            delay = WATCHLIST_BUSY_INTERVAL
             continue
+        last_check = now
+        idle_checks += 1
         try:
             check_watchlist_changes(seen)
         except Exception as e:
