@@ -175,7 +175,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -257,7 +257,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -399,7 +399,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -481,7 +481,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -623,7 +623,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -705,7 +705,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -847,7 +847,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -929,7 +929,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1071,7 +1071,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1153,7 +1153,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1295,7 +1295,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1377,7 +1377,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1519,7 +1519,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
@@ -1601,7 +1601,7 @@
                             <left>96</left>
                             <top>34</top>
                             <width>138</width>
-                            <height>64</height>
+                            <height>54</height>
                             <font>font10</font>
                             <textcolor>FFFFFFFF</textcolor>
                             <label>$INFO[ListItem.Label]</label>
