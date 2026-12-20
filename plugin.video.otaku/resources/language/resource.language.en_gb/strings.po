@@ -2290,7 +2290,7 @@ msgid "Number of Banners to Cycle"
 msgstr ""
 
 msgctxt "#30588"
-msgid "Most titles have up to 5, depending on the number of fanart in the artwork settings."
+msgid "Titles with fewer banners cycle through the ones they have."
 msgstr ""
 
 msgctxt "#30589"
