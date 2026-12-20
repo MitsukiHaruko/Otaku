@@ -246,6 +246,34 @@
 						<heading>30264</heading>
 					</control>
 				</setting>
+				<setting id="trailer.preview" type="boolean" label="30579" help="30580">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+				</setting>
+				<setting id="trailer.preview.delay" type="integer" label="30581" help="" parent="trailer.preview">
+					<level>0</level>
+					<default>4</default>
+					<constraints>
+						<minimum>2</minimum>
+						<step>1</step>
+						<maximum>15</maximum>
+					</constraints>
+					<control type="slider" format="integer">
+						<popup>false</popup>
+					</control>
+					<dependencies>
+						<dependency type="visible" setting="trailer.preview">true</dependency>
+					</dependencies>
+				</setting>
+				<setting id="trailer.preview.sound" type="boolean" label="30582" help="30583" parent="trailer.preview">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+					<dependencies>
+						<dependency type="visible" setting="trailer.preview">true</dependency>
+					</dependencies>
+				</setting>
 			</group>
 
 			<!-- Meta Api Customization -->

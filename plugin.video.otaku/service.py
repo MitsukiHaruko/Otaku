@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import xbmc
 
-from resources.lib.ui import control, client, database_sync
+from resources.lib.ui import control, client, database_sync, trailer_preview
 
 
 def refresh_apis():
@@ -256,7 +256,7 @@ def watch_watchlist_changes():
             continue
         if not control.getBool('watchlist.autorefresh'):
             continue
-        if player.isPlaying() or xbmc.getCondVisibility('System.ScreenSaverActive'):
+        if (player.isPlaying() and not trailer_preview.is_preview_playing(player)) or xbmc.getCondVisibility('System.ScreenSaverActive'):
             continue
         last_check = now
         idle_checks += 1
@@ -488,6 +488,12 @@ if __name__ == "__main__":
     control.log('##################  MAINTENANCE COMPLETE ######################')
     if control.getBool('general.kodi.cache'):
         threading.Thread(target=watch_watchlist_changes, daemon=True).start()
+        previews = threading.Thread(target=trailer_preview.run, daemon=True)
+        previews.start()
         Monitor().waitForAbort()
-    elif control.getBool('watchlist.autorefresh'):
-        watch_watchlist_changes()
+        previews.join(5)  # stops a running trailer and puts its changes back
+    else:
+        if control.getBool('watchlist.autorefresh'):
+            threading.Thread(target=watch_watchlist_changes, daemon=True).start()
+        if control.getBool('watchlist.autorefresh') or control.getBool('trailer.preview'):
+            trailer_preview.run()
