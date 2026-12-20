@@ -2100,3 +2100,7 @@ msgstr ""
 msgctxt "#30540"
 msgid "Select Poster"
 msgstr ""
+
+msgctxt "#30541"
+msgid "Sukebei (Adult)"
+msgstr ""

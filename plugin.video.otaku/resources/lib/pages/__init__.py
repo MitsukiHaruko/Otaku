@@ -6,7 +6,7 @@ from functools import partial
 from resources.lib.pages import (
     nyaa, animetosho, nekobt, torrentio, debrid_cloudfiles, easynews,
     animepahe, anikoto, animixplay, hianime, watchnixtoons2, localfiles,
-    animeworld, seadex, tsukihime
+    animeworld, seadex, tsukihime, sukebei
 )
 from resources.lib.ui import control, database, source_utils
 from resources.lib.windows.get_sources_window import GetSources
@@ -21,6 +21,7 @@ _TORRENT_MODULES = {
     'torrentio': (torrentio, 'torrentio'),
     'seadex': (seadex, 'seadex'),
     'tsukihime': (tsukihime, 'tsukihime'),
+    'sukebei': (sukebei, 'sukebei'),
 }
 
 # (module, cache_key, enabled_fn, merge_mode) — provider ids = dict keys below

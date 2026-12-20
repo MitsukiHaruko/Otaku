@@ -841,6 +841,11 @@
 					<default>false</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="provider.sukebei" type="boolean" label="30541" help="">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="provider.torrentio" type="boolean" label="30465" help="">
 					<level>0</level>
 					<default>true</default>
