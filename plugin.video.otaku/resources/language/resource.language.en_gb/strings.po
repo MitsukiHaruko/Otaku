@@ -2168,3 +2168,71 @@ msgstr ""
 msgctxt "#30557"
 msgid "The list couldn't be loaded. Please try again later."
 msgstr ""
+
+msgctxt "#30558"
+msgid "My Airing Calendar"
+msgstr ""
+
+msgctxt "#30559"
+msgid "Left and right: change day or week   •   Select: open the title"
+msgstr ""
+
+msgctxt "#30560"
+msgid "Watched"
+msgstr ""
+
+msgctxt "#30561"
+msgid "Not watched"
+msgstr ""
+
+msgctxt "#30562"
+msgid "Planned"
+msgstr ""
+
+msgctxt "#30563"
+msgid "Nothing on your watchlist airs this week."
+msgstr ""
+
+msgctxt "#30564"
+msgid "Episode %d"
+msgstr ""
+
+msgctxt "#30565"
+msgid "Episode %d of %d"
+msgstr ""
+
+msgctxt "#30566"
+msgid "in %d min"
+msgstr ""
+
+msgctxt "#30567"
+msgid "in %d h"
+msgstr ""
+
+msgctxt "#30568"
+msgid "in %d days"
+msgstr ""
+
+msgctxt "#30569"
+msgid "%d min ago"
+msgstr ""
+
+msgctxt "#30570"
+msgid "%d h ago"
+msgstr ""
+
+msgctxt "#30571"
+msgid "%d days ago"
+msgstr ""
+
+msgctxt "#30572"
+msgid "Connect a watchlist in the settings to use the calendar."
+msgstr ""
+
+msgctxt "#30573"
+msgid "Loading your calendar..."
+msgstr ""
+
+msgctxt "#30574"
+msgid "Ep. %d"
+msgstr ""

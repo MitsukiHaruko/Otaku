@@ -312,6 +312,12 @@ def add_next_up(items):
     return items
 
 
+def add_watchlist_calendar(items):
+    if control.enabled_watchlists():
+        items.append((control.lang(30558), 'watchlist_calendar', 'airing_anime_calendar.png', {}))
+    return items
+
+
 def add_last_watched(items):
     # # Check if last watched feature is enabled
     # if not control.getBool("interface.show_last_watched"):
@@ -1893,6 +1899,8 @@ def _collect_category_menu_items(menu_items_key, settings_key, extra_key_suffix)
         enabled_items = add_watch_history(enabled_items)
     if "next_up%s" % extra_key_suffix in enabled_ids:
         enabled_items = add_next_up(enabled_items)
+    if menu_items_key == 'main' and 'watchlist_calendar' in enabled_ids:
+        enabled_items = add_watchlist_calendar(enabled_items)
     for item in get_menu_items(menu_items_key):
         if item[1] in enabled_ids:
             enabled_items.append(item)
@@ -1929,7 +1937,8 @@ def _finalize_menu_list_items(menu_items):
                 processed.append(utils.parse_view(base, True, False, False))
         else:
             name, url, image, info = item
-            processed.append(utils.allocate_item(name, url, True, False, [], image, info))
+            # The calendar is a window, not a list: as a folder Kodi would wait for its contents
+            processed.append(utils.allocate_item(name, url, url != 'watchlist_calendar', False, [], image, info))
     return processed
 
 
@@ -2439,11 +2448,11 @@ def SETUP_WIZARD(payload, params):
 
     # Yes selected
     if choice == 1:
-        control.setStringList('menu.mainmenu.config', ['last_watched', 'watch_history', 'next_up', 'airing_calendar', 'airing_last_season', 'airing_this_season', 'airing_next_season', 'movies', 'tv_shows', 'tv_shorts', 'specials', 'ovas', 'onas', 'music', 'trending', 'popular', 'voted', 'favourites', 'top_100', 'genres', 'search', 'tools'])
+        control.setStringList('menu.mainmenu.config', ['last_watched', 'watch_history', 'next_up', 'watchlist_calendar', 'airing_calendar', 'airing_last_season', 'airing_this_season', 'airing_next_season', 'movies', 'tv_shows', 'tv_shorts', 'specials', 'ovas', 'onas', 'music', 'trending', 'popular', 'voted', 'favourites', 'top_100', 'genres', 'search', 'tools'])
 
     # No selected
     elif choice == 0:
-        control.setStringList('menu.mainmenu.config', ['last_watched', 'watch_history', 'next_up', 'airing_calendar', 'airing_last_season', 'airing_this_season', 'airing_next_season', 'trending', 'popular', 'voted', 'favourites', 'top_100', 'genres', 'search', 'tools'])
+        control.setStringList('menu.mainmenu.config', ['last_watched', 'watch_history', 'next_up', 'watchlist_calendar', 'airing_calendar', 'airing_last_season', 'airing_this_season', 'airing_next_season', 'trending', 'popular', 'voted', 'favourites', 'top_100', 'genres', 'search', 'tools'])
 
     # Ask the user to select between Subs or Dubs
     # Here the button labels are:

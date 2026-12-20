@@ -1,6 +1,6 @@
 import pickle
 
-from resources.lib.ui import control, database
+from resources.lib.ui import control, database, utils
 from resources.lib.ui.router import Route
 from resources.lib.WatchlistFlavor import WatchlistFlavor
 from resources.lib import MetaBrowser
@@ -37,7 +37,24 @@ def WL_LOGOUT(payload, params):
 @Route('watchlist/*')
 def WATCHLIST(payload, params):
     view_type = 'addons' if control.getBool('interface.content_type') else ''
-    control.draw_items(WatchlistFlavor.watchlist_request(payload), view_type)
+    items = WatchlistFlavor.watchlist_request(payload)
+    items.insert(0, utils.allocate_item(control.lang(30558), 'watchlist_calendar', False, False, [], 'airing_anime_calendar.png', {}))
+    control.draw_items(items, view_type)
+
+
+@Route('watchlist_calendar')
+def WATCHLIST_CALENDAR(payload, params):
+    control.end_without_list()
+    if not control.enabled_watchlists():
+        control.ok_dialog(control.ADDON_NAME, control.lang(30572))
+        return control.exit_code()
+    from resources.lib.windows.watchlist_calendar import WatchlistCalendarWindow
+    window = WatchlistCalendarWindow('watchlist_calendar.xml', control.ADDON_PATH, 'Default', '1080i')
+    mal_id = window.run()
+    del window
+    if mal_id:
+        control.open_list(control.addon_url(f'animes/{mal_id}/'))
+    control.exit_code()
 
 
 @Route('next_up')

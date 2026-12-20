@@ -1,0 +1,1893 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Week calendar of the user's watchlists. Lists 101-107 are Monday to Sunday, 201/202 change the week.
+     Moving between days is done in watchlist_calendar.py, because empty days have to be skipped. -->
+<window>
+    <defaultcontrol always="true">202</defaultcontrol>
+    <controls>
+        <control type="image">
+            <width>1920</width>
+            <height>1080</height>
+            <texture>white.png</texture>
+            <colordiffuse>D9000000</colordiffuse>
+        </control>
+        <control type="image">
+            <left>50</left>
+            <top>40</top>
+            <width>1820</width>
+            <height>1000</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF181D23</colordiffuse>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>64</top>
+            <width>900</width>
+            <height>60</height>
+            <font>font45</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.heading)]</label>
+        </control>
+        <control type="label">
+            <left>1292</left>
+            <top>64</top>
+            <width>480</width>
+            <height>60</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>center</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.week)]</label>
+        </control>
+        <control type="button" id="201">
+            <left>1222</left>
+            <top>64</top>
+            <width>60</width>
+            <height>60</height>
+            <font>font45</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <disabledcolor>44FFFFFF</disabledcolor>
+            <align>center</align>
+            <aligny>center</aligny>
+            <texturefocus colordiffuse="FF00BFFF">white.png</texturefocus>
+            <texturenofocus colordiffuse="FF232A33">white.png</texturenofocus>
+            <label>‹</label>
+            <onleft>201</onleft>
+            <onright>202</onright>
+        </control>
+        <control type="button" id="202">
+            <left>1782</left>
+            <top>64</top>
+            <width>60</width>
+            <height>60</height>
+            <font>font45</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <disabledcolor>44FFFFFF</disabledcolor>
+            <align>center</align>
+            <aligny>center</aligny>
+            <texturefocus colordiffuse="FF00BFFF">white.png</texturefocus>
+            <texturenofocus colordiffuse="FF232A33">white.png</texturenofocus>
+            <label>›</label>
+            <onleft>201</onleft>
+            <onright>202</onright>
+        </control>
+        <!-- Day 1 -->
+        <control type="image">
+            <left>78</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>78</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today0))</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day0)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today0))</visible>
+        </control>
+        <control type="label">
+            <left>258</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date0)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today0))</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day0)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today0))</visible>
+        </control>
+        <control type="label">
+            <left>258</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date0)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today0))</visible>
+        </control>
+        <control type="list" id="101">
+            <left>78</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>101</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(101)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(101)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(101)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 2 -->
+        <control type="image">
+            <left>332</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>332</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today1))</visible>
+        </control>
+        <control type="label">
+            <left>332</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day1)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today1))</visible>
+        </control>
+        <control type="label">
+            <left>512</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date1)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today1))</visible>
+        </control>
+        <control type="label">
+            <left>332</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day1)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today1))</visible>
+        </control>
+        <control type="label">
+            <left>512</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date1)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today1))</visible>
+        </control>
+        <control type="list" id="102">
+            <left>332</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>102</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(102)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(102)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(102)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 3 -->
+        <control type="image">
+            <left>586</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>586</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today2))</visible>
+        </control>
+        <control type="label">
+            <left>586</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day2)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today2))</visible>
+        </control>
+        <control type="label">
+            <left>766</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date2)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today2))</visible>
+        </control>
+        <control type="label">
+            <left>586</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day2)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today2))</visible>
+        </control>
+        <control type="label">
+            <left>766</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date2)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today2))</visible>
+        </control>
+        <control type="list" id="103">
+            <left>586</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>103</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(103)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(103)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(103)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 4 -->
+        <control type="image">
+            <left>840</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>840</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today3))</visible>
+        </control>
+        <control type="label">
+            <left>840</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day3)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today3))</visible>
+        </control>
+        <control type="label">
+            <left>1020</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date3)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today3))</visible>
+        </control>
+        <control type="label">
+            <left>840</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day3)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today3))</visible>
+        </control>
+        <control type="label">
+            <left>1020</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date3)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today3))</visible>
+        </control>
+        <control type="list" id="104">
+            <left>840</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>104</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(104)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(104)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(104)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 5 -->
+        <control type="image">
+            <left>1094</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>1094</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today4))</visible>
+        </control>
+        <control type="label">
+            <left>1094</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day4)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today4))</visible>
+        </control>
+        <control type="label">
+            <left>1274</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date4)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today4))</visible>
+        </control>
+        <control type="label">
+            <left>1094</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day4)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today4))</visible>
+        </control>
+        <control type="label">
+            <left>1274</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date4)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today4))</visible>
+        </control>
+        <control type="list" id="105">
+            <left>1094</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>105</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(105)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(105)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(105)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 6 -->
+        <control type="image">
+            <left>1348</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>1348</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today5))</visible>
+        </control>
+        <control type="label">
+            <left>1348</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day5)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today5))</visible>
+        </control>
+        <control type="label">
+            <left>1528</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date5)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today5))</visible>
+        </control>
+        <control type="label">
+            <left>1348</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day5)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today5))</visible>
+        </control>
+        <control type="label">
+            <left>1528</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date5)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today5))</visible>
+        </control>
+        <control type="list" id="106">
+            <left>1348</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>106</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(106)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(106)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(106)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Day 7 -->
+        <control type="image">
+            <left>1602</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3A4450</colordiffuse>
+        </control>
+        <control type="image">
+            <left>1602</left>
+            <top>214</top>
+            <width>240</width>
+            <height>4</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF00BFFF</colordiffuse>
+            <visible>!String.IsEmpty(Window().Property(calendar.today6))</visible>
+        </control>
+        <control type="label">
+            <left>1602</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day6)]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today6))</visible>
+        </control>
+        <control type="label">
+            <left>1782</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date6)][/B]</label>
+            <visible>String.IsEmpty(Window().Property(calendar.today6))</visible>
+        </control>
+        <control type="label">
+            <left>1602</left>
+            <top>160</top>
+            <width>178</width>
+            <height>50</height>
+            <font>font13</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.day6)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today6))</visible>
+        </control>
+        <control type="label">
+            <left>1782</left>
+            <top>160</top>
+            <width>60</width>
+            <height>50</height>
+            <font>font14</font>
+            <textcolor>FF00BFFF</textcolor>
+            <align>right</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Window().Property(calendar.date6)][/B]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.today6))</visible>
+        </control>
+        <control type="list" id="107">
+            <left>1602</left>
+            <top>232</top>
+            <width>240</width>
+            <height>680</height>
+            <onup>202</onup>
+            <ondown>107</ondown>
+            <orientation>vertical</orientation>
+            <scrolltime tween="sine" easing="out">200</scrolltime>
+            <itemlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched)</visible>
+                        </control>
+            </itemlayout>
+            <focusedlayout width="240" height="136">
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF232A33</colordiffuse>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF00BFFF</colordiffuse>
+                            <visible>Control.HasFocus(107)</visible>
+                        </control>
+                        <control type="image">
+                            <left>3</left>
+                            <top>3</top>
+                            <width>234</width>
+                            <height>122</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF2F3B49</colordiffuse>
+                            <visible>Control.HasFocus(107)</visible>
+                        </control>
+                        <control type="image">
+                            <left>8</left>
+                            <top>8</top>
+                            <width>78</width>
+                            <height>112</height>
+                            <aspectratio>scale</aspectratio>
+                            <texture background="true">$INFO[ListItem.Art(poster)]</texture>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>6</top>
+                            <width>138</width>
+                            <height>30</height>
+                            <font>font12</font>
+                            <textcolor>FF00BFFF</textcolor>
+                            <label>[B]$INFO[ListItem.Property(time)][/B]</label>
+                        </control>
+                        <control type="textbox">
+                            <left>96</left>
+                            <top>34</top>
+                            <width>138</width>
+                            <height>64</height>
+                            <font>font10</font>
+                            <textcolor>FFFFFFFF</textcolor>
+                            <label>$INFO[ListItem.Label]</label>
+                        </control>
+                        <control type="label">
+                            <left>96</left>
+                            <top>94</top>
+                            <width>138</width>
+                            <height>28</height>
+                            <font>font10</font>
+                            <textcolor>FF9AA7B5</textcolor>
+                            <label>$INFO[ListItem.Property(episode)]</label>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FF3DDC84</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),new)</visible>
+                        </control>
+                        <control type="image">
+                            <left>234</left>
+                            <width>6</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>FFFFB74D</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),planned)</visible>
+                        </control>
+                        <control type="image">
+                            <width>240</width>
+                            <height>128</height>
+                            <texture>white.png</texture>
+                            <colordiffuse>80181D23</colordiffuse>
+                            <visible>String.IsEqual(ListItem.Property(state),watched) + !Control.HasFocus(107)</visible>
+                        </control>
+            </focusedlayout>
+        </control>
+        <!-- Details of the focused episode -->
+        <control type="image">
+            <left>50</left>
+            <top>928</top>
+            <width>1820</width>
+            <height>112</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF101418</colordiffuse>
+        </control>
+        <!-- Legend -->
+        <control type="image">
+            <left>1440</left>
+            <top>964</top>
+            <width>6</width>
+            <height>40</height>
+            <texture>white.png</texture>
+            <colordiffuse>FF3DDC84</colordiffuse>
+        </control>
+        <control type="label">
+            <left>1458</left>
+            <top>964</top>
+            <width>175</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.legend_new)]</label>
+        </control>
+        <control type="image">
+            <left>1640</left>
+            <top>964</top>
+            <width>6</width>
+            <height>40</height>
+            <texture>white.png</texture>
+            <colordiffuse>FFFFB74D</colordiffuse>
+        </control>
+        <control type="label">
+            <left>1658</left>
+            <top>964</top>
+            <width>175</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.legend_planned)]</label>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(101).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(101)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(101).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(101)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(102).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(102)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(102).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(102)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(103).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(103)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(103).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(103)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(104).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(104)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(104).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(104)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(105).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(105)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(105).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(105)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(106).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(106)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(106).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(106)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1330</width>
+            <height>48</height>
+            <font>font14</font>
+            <textcolor>FFFFFFFF</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>[B]$INFO[Container(107).ListItem.Label][/B]</label>
+            <visible>Control.HasFocus(107)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>986</top>
+            <width>1330</width>
+            <height>40</height>
+            <font>font12</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Container(107).ListItem.Property(details)]</label>
+            <visible>Control.HasFocus(107)</visible>
+        </control>
+        <control type="label">
+            <left>78</left>
+            <top>938</top>
+            <width>1760</width>
+            <height>90</height>
+            <font>font12</font>
+            <textcolor>FF9AA7B5</textcolor>
+            <align>left</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.hint)]</label>
+            <visible>Control.HasFocus(201) | Control.HasFocus(202)</visible>
+        </control>
+        <control type="label">
+            <left>50</left>
+            <top>480</top>
+            <width>1820</width>
+            <height>80</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>center</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.loading_text)]</label>
+            <visible>!String.IsEmpty(Window().Property(calendar.loading))</visible>
+        </control>
+        <control type="label">
+            <left>50</left>
+            <top>480</top>
+            <width>1820</width>
+            <height>80</height>
+            <font>font14</font>
+            <textcolor>FFB8C2CC</textcolor>
+            <align>center</align>
+            <aligny>center</aligny>
+            <label>$INFO[Window().Property(calendar.message)]</label>
+        </control>
+    </controls>
+</window>
