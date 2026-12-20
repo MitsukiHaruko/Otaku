@@ -2160,3 +2160,11 @@ msgstr ""
 msgctxt "#30555"
 msgid "Leaves hentai and ecchi titles out of all lists and home screen rows. Nothing is removed from your watchlist."
 msgstr ""
+
+msgctxt "#30556"
+msgid "Nothing found for this title."
+msgstr ""
+
+msgctxt "#30557"
+msgid "The list couldn't be loaded. Please try again later."
+msgstr ""
