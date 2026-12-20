@@ -246,6 +246,10 @@
 						<heading>30264</heading>
 					</control>
 				</setting>
+			</group>
+
+			<!-- Banners and Trailers -->
+			<group id="8" label="30584">
 				<setting id="trailer.preview" type="boolean" label="30579" help="30580">
 					<level>0</level>
 					<default>false</default>
@@ -273,6 +277,31 @@
 					<dependencies>
 						<dependency type="visible" setting="trailer.preview">true</dependency>
 					</dependencies>
+				</setting>
+				<setting id="banner.cycle" type="boolean" label="30585" help="30586">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
+				<setting id="banner.cycle.count" type="integer" label="30587" help="30588" parent="banner.cycle">
+					<level>0</level>
+					<default>5</default>
+					<constraints>
+						<minimum>2</minimum>
+						<step>1</step>
+						<maximum>10</maximum>
+					</constraints>
+					<control type="slider" format="integer">
+						<popup>false</popup>
+					</control>
+					<dependencies>
+						<dependency type="visible" setting="banner.cycle">true</dependency>
+					</dependencies>
+				</setting>
+				<setting id="banner.per.episode" type="boolean" label="30589" help="30590">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
 				</setting>
 			</group>
 

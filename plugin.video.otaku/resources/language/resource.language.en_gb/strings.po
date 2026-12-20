@@ -2272,3 +2272,31 @@ msgstr ""
 msgctxt "#30583"
 msgid "Off: the trailers play without sound."
 msgstr ""
+
+msgctxt "#30584"
+msgid "Banners and Trailers"
+msgstr ""
+
+msgctxt "#30585"
+msgid "Cycle Banners"
+msgstr ""
+
+msgctxt "#30586"
+msgid "On the home screen and on a title's page. The selected title changes its banner every 10 seconds, in skins that support it (with TMDb Helper). Off: the banner stays the same."
+msgstr ""
+
+msgctxt "#30587"
+msgid "Number of Banners to Cycle"
+msgstr ""
+
+msgctxt "#30588"
+msgid "Most titles have up to 5, depending on the number of fanart in the artwork settings."
+msgstr ""
+
+msgctxt "#30589"
+msgid "Different Banner for Every Episode"
+msgstr ""
+
+msgctxt "#30590"
+msgid "On a title's page. When there are more episodes than banners, the banners repeat. Off: all episodes have the same banner."
+msgstr ""

@@ -676,52 +676,20 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
     backgrounds = []
     if not art.get('fanart') or not artwork_fanart_enabled:
         art['fanart'] = OTAKU_FANART
-    else:
-        if isinstance(art['fanart'], list):
-            backgrounds = art['fanart']
-            if fanart_select_enabled:
-                if info.get('UniqueIDs', {}).get('mal_id'):
-                    mal_id = str(info["UniqueIDs"]["mal_id"])
-
-                    # Check cache first
-                    cache_key = f"fanart_{mal_id}"
-                    if cache_key in _artwork_cache:
-                        art['fanart'], backgrounds = _artwork_cache[cache_key]
-                    else:
-                        if fanart_mal_ids is not None:
-                            mal_ids = fanart_mal_ids
-                            fanart_selections_list = fanart_selections or []
-                        else:
-                            mal_ids = getStringList('fanart.mal_ids')
-                            fanart_selections_list = getStringList('fanart.selections')
-
-                        fanart_select = ''
-                        try:
-                            index = mal_ids.index(mal_id)
-                            fanart_select = fanart_selections_list[index] if index < len(fanart_selections_list) else ''
-                        except (ValueError, IndexError):
-                            pass
-
-                        from resources.lib.ui.artwork_sources import decode_selections, pick_selected
-                        selected = pick_selected(fanart_select, art['fanart'])
-                        backgrounds = decode_selections(fanart_select) or backgrounds
-                        _artwork_cache[cache_key] = (selected, backgrounds)
-                        art['fanart'] = selected
-                else:
-                    art['fanart'] = OTAKU_FANART
-                    backgrounds = []
+    elif isinstance(art['fanart'], list):
+        backgrounds = art['fanart']
+        if fanart_select_enabled:
+            mal_id = (info or {}).get('UniqueIDs', {}).get('mal_id')
+            if mal_id:
+                from resources.lib.ui.artwork_sources import get_selections
+                backgrounds = get_selections('fanart', mal_id, fanart_mal_ids, fanart_selections) or backgrounds
             else:
-                # Use cached random selection if available
-                cache_key = f"fanart_{url}"
-                if cache_key in _artwork_cache:
-                    art['fanart'] = _artwork_cache[cache_key]
-                else:
-                    selected = random.choice(art['fanart'])
-                    _artwork_cache[cache_key] = selected
-                    art['fanart'] = selected
-        # If fanart is already a string (pre-selected), use it directly
+                backgrounds = []
+        backgrounds = _arrange_backgrounds(backgrounds, url, info, bulk_prefs or _banner_prefs())
+        art['fanart'] = backgrounds[0] if backgrounds else OTAKU_FANART
+    # If fanart is already a string (pre-selected), use it directly
     # The others as fanart1, fanart2, ... for skins that cycle the backgrounds of the selected title
-    for number, url_extra in enumerate([b for b in backgrounds if b and b != art['fanart']][:9], 1):
+    for number, url_extra in enumerate(backgrounds[1:], 1):
         art[f'fanart{number}'] = url_extra
 
     # Check new artwork.clearlogo setting (inverted logic from old clearlogo_disable)
@@ -740,6 +708,27 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
         liz.setProperties({'Video': 'true', 'IsPlayable': 'true'})
     liz.setArt(art)
     return u, liz, isfolder if bulk_add else xbmcplugin.addDirectoryItem(HANDLE, u, liz, isfolder)
+
+
+def _banner_prefs():
+    return {
+        'banner_cycle': getInt('banner.cycle.count') if getBool('banner.cycle') else 1,
+        'banner_per_episode': getBool('banner.per.episode'),
+    }
+
+
+def _arrange_backgrounds(backgrounds, url, info, prefs):
+    """The backgrounds an item gets: the one to show, followed by those to cycle through."""
+    backgrounds = list(dict.fromkeys(filter(None, backgrounds)))
+    if not backgrounds:
+        return []
+    start = 0
+    if prefs.get('title_page'):
+        if prefs['banner_per_episode']:
+            start = max(safe_call(int, (info or {}).get('episode'), default=1) - 1, 0) % len(backgrounds)
+    elif prefs['banner_cycle'] > 1:
+        start = _artwork_cache.setdefault(f'fanart_{url}', random.randrange(len(backgrounds))) % len(backgrounds)
+    return (backgrounds[start:] + backgrounds[:start])[:prefs['banner_cycle']]
 
 
 def _apply_poster_selection(art, info, isplayable, bulk_prefs):
@@ -806,17 +795,17 @@ def _is_hidden(item):
     return bool(names & {'hentai', 'ecchi'})
 
 
-def bulk_draw_items(video_data):
+def bulk_draw_items(video_data, title_page=False):
     if getBool('interface.hide.adult'):
         video_data = [item for item in video_data or [] if item and not safe_call(_is_hidden, item, default=False, log_msg='Adult check failed')]
     from resources.lib.ui import scores
     safe_call(scores.apply_preferred, video_data, log_msg='Score sources failed')
-    list_items = bulk_dir_list(video_data, True)
+    list_items = bulk_dir_list(video_data, True, title_page)
     return xbmcplugin.addDirectoryItems(HANDLE, list_items)
 
 
-def draw_items(video_data, content_type=''):
-    bulk_draw_items(video_data)
+def draw_items(video_data, content_type='', title_page=False):
+    bulk_draw_items(video_data, title_page)
     if content_type:
         xbmcplugin.setContent(HANDLE, content_type)
     if content_type == 'episodes':
@@ -885,13 +874,15 @@ def _dir_list_item_worker(item, bulk_add, bulk_prefs):
     )
 
 
-def bulk_dir_list(video_data, bulk_add=True):
+def bulk_dir_list(video_data, bulk_add=True, title_page=False):
     artwork_fanart_enabled = getBool('artwork.fanart')
     fanart_select_enabled = getBool('context.otaku.fanartselect')
     bulk_prefs = {
         'artwork_fanart_enabled': artwork_fanart_enabled,
         'fanart_select_enabled': fanart_select_enabled,
         'artwork_clearlogo_enabled': getBool('artwork.clearlogo'),
+        'title_page': title_page,
+        **_banner_prefs(),
     }
     if artwork_fanart_enabled and fanart_select_enabled:
         bulk_prefs['fanart_mal_ids'] = getStringList('fanart.mal_ids')

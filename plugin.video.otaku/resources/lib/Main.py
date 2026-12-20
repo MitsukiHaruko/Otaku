@@ -536,7 +536,7 @@ def draw_episode_page(mal_id, route):
     # Only when the user opens the page: not for widgets, other apps or a refresh of the open page
     auto_search = control.getBool('interface.title.search') and control.folder_path() != path
     items, content, no_episode_info = MetaBrowser.get_episode_page(mal_id)
-    control.draw_items(items, content)
+    control.draw_items(items, content, title_page=True)
     if auto_search and no_episode_info and control.wait_for_folder(path):
         control.execute(f'RunPlugin({control.addon_url(MetaBrowser.title_search_url(mal_id))})')
 
