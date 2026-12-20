@@ -93,6 +93,11 @@
 					<default>false</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="interface.hide.adult" type="boolean" label="30554" help="30555">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="interface.title.search" type="boolean" label="30551" help="30552">
 					<level>0</level>
 					<default>false</default>

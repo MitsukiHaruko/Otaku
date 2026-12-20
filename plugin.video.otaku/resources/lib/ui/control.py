@@ -27,6 +27,8 @@ import xbmcvfs
 import os
 import sys
 import json
+import pickle
+import re
 import shutil
 import threading
 
@@ -774,7 +776,25 @@ def schedule_next_page_prefetch(items, prefetch_callable):
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _is_hidden(item):
+    """True for a hentai or ecchi title. Entries without genres are looked up in the stored shows."""
+    from resources.lib.ui import database
+    info = item.get('info') or {}
+    genres = info.get('genre')
+    if not genres:
+        mal_id = (info.get('UniqueIDs') or {}).get('mal_id')
+        if not mal_id:
+            found = re.match(r'(?:animes|play|play_movie|watchlist_to_ep|watchlist_to_movie)/(\d+)', item.get('url') or '')
+            mal_id = found.group(1) if found else None
+        show = database.get_show(mal_id) if mal_id else None
+        genres = pickle.loads(show['kodi_meta']).get('genre') if show else None
+    names = {str(g.get('name') if isinstance(g, dict) else g).lower() for g in ([genres] if isinstance(genres, str) else genres or [])}
+    return bool(names & {'hentai', 'ecchi'})
+
+
 def bulk_draw_items(video_data):
+    if getBool('interface.hide.adult'):
+        video_data = [item for item in video_data or [] if item and not safe_call(_is_hidden, item, default=False, log_msg='Adult check failed')]
     from resources.lib.ui import scores
     safe_call(scores.apply_preferred, video_data, log_msg='Score sources failed')
     list_items = bulk_dir_list(video_data, True)

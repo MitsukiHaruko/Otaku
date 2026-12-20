@@ -2152,3 +2152,11 @@ msgstr ""
 msgctxt "#30553"
 msgid "No description for this episode. About the show:"
 msgstr ""
+
+msgctxt "#30554"
+msgid "Hide Adult Titles"
+msgstr ""
+
+msgctxt "#30555"
+msgid "Leaves hentai and ecchi titles out of all lists and home screen rows. Nothing is removed from your watchlist."
+msgstr ""
