@@ -12,6 +12,7 @@ Artwork Merging       - merge_artwork (multi-provider combine & dedupe)
 import concurrent.futures
 import random
 import re
+import time
 
 from resources.lib.endpoints import fanart, tmdb, tvdb
 from resources.lib.ui import database, control
@@ -24,6 +25,7 @@ from resources.lib.ui import database, control
 def collect_meta(anime_list):
     # Prepare list of anime that need metadata
     anime_to_fetch = []
+    to_fill = []
 
     for anime in anime_list:
         if 'media' in anime.keys():
@@ -37,12 +39,18 @@ def collect_meta(anime_list):
         if not mal_id:
             continue
 
+        if (anime.get('format') or anime.get('type')) in ['MOVIE', 'ONA', 'OVA', 'SPECIAL', 'Movie', 'Special'] and anime.get('episodes') == 1:
+            mtype = 'movies'
+        else:
+            mtype = 'tv'
         if _needs_meta(mal_id):
-            if (anime.get('format') or anime.get('type')) in ['MOVIE', 'ONA', 'OVA', 'SPECIAL', 'Movie', 'Special'] and anime.get('episodes') == 1:
-                mtype = 'movies'
-            else:
-                mtype = 'tv'
             anime_to_fetch.append((mal_id, mtype, anime))
+        elif _needs_backgrounds(mal_id):
+            to_fill.append((mal_id, mtype))
+
+    if to_fill:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=control.max_threads) as executor:
+            concurrent.futures.wait([executor.submit(fill_stored_backgrounds, mal_id, mtype) for mal_id, mtype in to_fill])
 
     # Fetch metadata in parallel with controlled thread pool (max 8 workers)
     if anime_to_fetch:
@@ -184,7 +192,10 @@ def update_meta(mal_id, mtype='tv', anilist_banner=None, anime=None):
                     anilist_banner=anilist_banner
                 )
 
-    if artwork_fanart_enabled and not combined_art.get('fanart'):
+    if artwork_fanart_enabled and combined_art.get('fanart'):
+        combined_art['fanart'] = _add_backgrounds(combined_art['fanart'], meta_ids, mtype, artwork_fanart_count)
+        combined_art[BACKGROUNDS_FILLED] = int(time.time())
+    elif artwork_fanart_enabled:
         combined_art.update(_fallback_backgrounds(mal_id, mtype, artwork_fanart_count, fetch_series=lambda ids: merge_artwork(
             *_fetch_with_ids(ids, mtype, artwork_preference, artwork_fanart_count),
             fanart_limit=artwork_fanart_count,
@@ -240,6 +251,10 @@ def _search_title_ids(api, titles, mtype, name):
 # Marks show art that already went through the series/Kitsu fallback, so shows stored
 # before the fallback existed are fetched once more instead of keeping the cover.
 SERIES_CHECKED = 'wide_art_checked'
+# When a show's backgrounds were last filled up from the other providers. Shows still short of the
+# wanted number are tried again after a week, in case a provider was down or has new art.
+BACKGROUNDS_FILLED = 'backgrounds_filled'
+BACKGROUNDS_RETRY_SECONDS = 7 * 24 * 3600
 
 
 def _needs_meta(mal_id):
@@ -252,6 +267,40 @@ def _needs_meta(mal_id):
     except Exception:
         return False
     return not art.get('fanart') and not art.get(SERIES_CHECKED)
+
+
+def _stored_art(mal_id):
+    import pickle
+    show_meta = database.get_show_meta(mal_id)
+    return (control.safe_call(pickle.loads, show_meta['art'], default={}) or {}) if show_meta else {}
+
+
+def _needs_backgrounds(mal_id):
+    art = _stored_art(mal_id)
+    return (bool(art.get('fanart')) and control.getBool('artwork.fanart')
+            and time.time() - (art.get(BACKGROUNDS_FILLED) or 0) > BACKGROUNDS_RETRY_SECONDS
+            and len(art['fanart']) < control.getInt('artwork.fanart.count'))
+
+
+def fill_stored_backgrounds(mal_id, mtype):
+    """Add missing backgrounds to a show stored with fewer than wanted, keeping all its other art."""
+    import pickle
+    art = _stored_art(mal_id)
+    meta_ids = control.safe_call(pickle.loads, database.get_show_meta(mal_id)['meta_ids'], default={}) or {}
+    art['fanart'] = _add_backgrounds(art['fanart'], meta_ids, mtype, control.getInt('artwork.fanart.count'))
+    art[BACKGROUNDS_FILLED] = int(time.time())
+    database.update_show_meta(mal_id, meta_ids, art)
+
+
+def _add_backgrounds(urls, meta_ids, mtype, limit):
+    """The backgrounds, filled up to the limit from the providers that weren't the preferred one."""
+    urls = list(urls) if isinstance(urls, list) else [urls]
+    for getter in (tmdb.getArt, tvdb.getArt, fanart.getArt):
+        if len(urls) >= limit:
+            break
+        art = control.safe_call(getter, meta_ids, mtype, limit=limit, default={}, log_msg='Artwork fetch failed') or {}
+        urls += [url for url in art.get('fanart') or [] if url not in urls]
+    return urls[:limit]
 
 
 def _fetch_with_ids(ids, mtype, preference, limit):

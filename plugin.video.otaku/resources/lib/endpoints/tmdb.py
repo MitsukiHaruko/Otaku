@@ -34,7 +34,9 @@ def getArt(meta_ids, mtype, limit=None):
         if res:
             # Backdrops are for fanart (wide 16:9 background images)
             if res.get('backdrops'):
-                backdrops = res['backdrops'][:limit] if limit else res['backdrops']
+                # Plain artwork before versions with the title written on them
+                backdrops = sorted(res['backdrops'], key=lambda item: bool(item.get('iso_639_1')))
+                backdrops = backdrops[:limit] if limit else backdrops
                 items = [backgroundPath + item['file_path'] for item in backdrops if item.get('file_path')]
                 art['fanart'] = items
 
