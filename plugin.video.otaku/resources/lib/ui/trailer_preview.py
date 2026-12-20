@@ -6,10 +6,10 @@ the fanart. It stops as soon as the selection changes or a dialog or another win
 playback it started itself.
 
 The stream is looked up in the background by plugin.video.youtube's resolver module. Playing a plugin.video.youtube
-link instead would block the menu with Kodi's busy dialog for several seconds. Of the manifest that addon writes, only
-one video track (and the sound, if wanted) is kept, and it is served from here.
+link instead would block the menu with Kodi's busy dialog for several seconds. The HLS streams are used, because YouTube
+cuts the others off after about a minute. Of their playlist only one quality (and the sound, if wanted) is kept, and it
+is served from here.
 """
-import base64
 import json
 import os
 import re
@@ -18,7 +18,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import xbmc
@@ -30,6 +30,7 @@ from resources.lib.ui import control
 
 YOUTUBE = 'plugin.video.youtube'
 URL_PATH = '/otaku-trailer/'
+MIME = 'application/x-mpegURL'
 PLUGIN_URL = f'plugin://{control.ADDON_ID}/'
 
 POLL = 0.15             # seconds between looks at the selection
@@ -54,6 +55,11 @@ _REFRESH_FILE = os.path.join(control.dataPath, 'trailer_refresh_rate.json')
 
 def log(message, level='info'):
     control.log(f'### Trailer preview: {message}', level)
+
+
+def rpc(method, **params):
+    answer = json.loads(xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})))
+    return answer.get('result')
 
 
 def youtube_id(url):
@@ -94,117 +100,78 @@ def _add_module_paths(addon_id, done):
             _add_module_paths(needed.get('addon'), done)
 
 
-def _rate(frame_rate):
-    """'24000/1001' -> 23.976"""
-    try:
-        number, _, divisor = (frame_rate or '').partition('/')
-        return float(number) / float(divisor or 1)
-    except (ValueError, ZeroDivisionError):
-        return 0.0
+def _fetch(url, headers):
+    with urlopen(Request(url, headers=headers), timeout=5) as response:
+        return response.read().decode('utf-8', 'replace')
 
 
-def _direct_url(proxy_url):
-    """Split a link to plugin.video.youtube's local server into (links to YouTube's own servers, headers).
-
-    That server sleeps when it isn't used, and connecting to it can hang then.
-    """
-    query = parse_qsl(urlsplit(proxy_url).query, keep_blank_values=True)
-    own = {}
-    for key, value in query:
-        if key.startswith('__'):
-            own.setdefault(key, []).append(value)
-    if not own.get('__host'):
-        return [proxy_url], {}
-    params = urlencode([(key, value) for key, value in query if not key.startswith('__')])
-    path = (own.get('__path') or [''])[0] or '/videoplayback'
-    headers = {}
-    packed = (own.get('__headers') or [''])[0]
-    if packed:
-        headers = json.loads(base64.urlsafe_b64decode(packed + '=' * (-len(packed) % 4)))
-        skip = ('range', 'host', 'accept-encoding', 'content-type', 'content-length')
-        headers = {key: value for key, value in headers.items() if key.lower() not in skip}
-    hosts = list(dict.fromkeys(own['__host']))
-    return [f'https://{host}{path}?{params}' for host in hosts], headers
-
-
-def _reachable(url, headers):
-    """Kodi opens an error dialog for links that don't work, so check first."""
-    try:
-        with urlopen(Request(url, headers={**headers, 'Range': 'bytes=0-1'}), timeout=4) as response:
-            return response.status in (200, 206)
-    except Exception as e:
-        log(f'video not reachable: {e}', 'warning')
-        return False
+def _attributes(line):
+    """'#EXT-X-MEDIA:TYPE=AUDIO,URI="..."' -> {'TYPE': 'AUDIO', 'URI': '...'}"""
+    return {key: value.strip('"') for key, value in re.findall(r'([A-Z0-9-]+)=("[^"]*"|[^,]*)', line.partition(':')[2])}
 
 
 def _codec_rank(codecs):
     for rank, name in enumerate(('avc1', 'vp9', 'vp09', 'av01')):
-        if codecs.startswith(name):
+        if name in codecs:
             return rank
     return 9
 
 
-def build_manifest(text, sound, reachable=_reachable):
-    """Reduce plugin.video.youtube's manifest to the best video up to 1080p. Returns {'manifest', 'headers', 'fps'}.
+def build_playlist(text, sound):
+    """Reduce an HLS playlist to the best quality up to 1080p.
 
     A single quality starts sharp and never switches, so the screen's refresh rate isn't touched halfway either.
     """
-    namespace = 'urn:mpeg:dash:schema:mpd:2011'
-    ET.register_namespace('', namespace)
-    tag = f'{{{namespace}}}'
-    root = ET.fromstring(text.encode('utf-8'))
-    period = root.find(f'{tag}Period')
-    videos, audios = [], []
-    for group in list(period):
-        kind = group.get('contentType') or (group.get('mimeType') or '').split('/')[0]
-        for item in group.findall(f'{tag}Representation'):
-            if item.find(f'{tag}BaseURL') is not None:
-                {'video': videos, 'audio': audios}.get(kind, []).append((group, item))
-        period.remove(group)
-
-    def size(entry):
-        # The short side, so upright videos count the same
-        return min(int(entry[1].get('height') or 0), int(entry[1].get('width') or 0))
-
-    fitting = [entry for entry in videos if size(entry) <= MAX_HEIGHT] or videos
-    if not fitting:
+    lines = text.splitlines()
+    audios = [line for line in lines if line.startswith('#EXT-X-MEDIA:') and 'TYPE=AUDIO' in line]
+    best = None
+    for line, url in zip(lines, lines[1:]):
+        if not line.startswith('#EXT-X-STREAM-INF:') or not url.startswith('https://'):
+            continue
+        info = _attributes(line)
+        sides = [int(side) for side in re.findall(r'\d+', info.get('RESOLUTION', ''))]
+        size = min(sides) if len(sides) == 2 else 0  # the short side, so upright videos count the same
+        fits = 0 < size <= MAX_HEIGHT
+        rank = (fits, size if fits else -size, -_codec_rank(info.get('CODECS', '')), int(info.get('BANDWIDTH') or 0))
+        if size and (best is None or rank > best[0]):
+            best = rank, info, url
+    if not best:
         return None
-    best = min(fitting, key=lambda entry: (-size(entry), _codec_rank(entry[1].get('codecs') or ''),
-                                           _rate(entry[1].get('frameRate'))))
-    chosen = [best]
-    if sound and audios:
-        original = [entry for entry in audios if entry[0].get('original') == 'true'] or audios
-        aac = [entry for entry in original if (entry[1].get('codecs') or '').startswith('mp4a')] or original
-        chosen.append(max(aac, key=lambda entry: int(entry[1].get('bandwidth') or 0)))
-    headers = {}
-    for group, item in chosen:
-        base = item.find(f'{tag}BaseURL')
-        links, headers = _direct_url(base.text or '')
-        link = next((link for link in links if reachable(link, headers)), None)
-        if not link:
-            return None
-        base.text = link
-        for other in group.findall(f'{tag}Representation'):
-            if other is not item:
-                group.remove(other)
-        period.append(group)
-    return {'manifest': ET.tostring(root, encoding='utf-8', xml_declaration=True), 'headers': headers,
-            'fps': _rate(best[1].get('frameRate'))}
+    info, url = best[1:]
+    codecs = [codec for codec in info.get('CODECS', '').split(',') if sound or not codec.startswith(('mp4a', 'opus', 'ac-3', 'ec-3'))]
+    stream = f"#EXT-X-STREAM-INF:BANDWIDTH={info.get('BANDWIDTH', '1')},CODECS=\"{','.join(codecs)}\",RESOLUTION={info['RESOLUTION']}"
+    if info.get('FRAME-RATE'):
+        stream += f",FRAME-RATE={info['FRAME-RATE']}"
+    result = ['#EXTM3U', '#EXT-X-INDEPENDENT-SEGMENTS']
+    if sound and info.get('AUDIO'):
+        group = [line for line in audios if _attributes(line).get('GROUP-ID') == info['AUDIO']]
+        # Dubbed trailers: the original is the default one
+        result += [line for line in group if 'DEFAULT=YES' in line][:1] or group[:1]
+        stream += f",AUDIO=\"{info['AUDIO']}\""
+    return '\n'.join(result + [stream, url, ''])
+
+
+def _streams(video_id):
+    import youtube_resolver
+    try:
+        _, _, client = youtube_resolver._get_core_components()
+        return client.load_stream_info(video_id=video_id, ask_for_quality=False, audio_only=False, incognito=True, use_mpd=False)[0]
+    except (AttributeError, TypeError):  # another version, whose result depends on its settings
+        return youtube_resolver.resolve(video_id, sort=False)
 
 
 def _resolve(video_id, sound):
-    """Ask plugin.video.youtube for a video. Returns the result of build_manifest or None."""
+    """Ask plugin.video.youtube for a video. Returns {'playlist', 'headers'} or None."""
     _add_module_paths(YOUTUBE, set())
-    import youtube_resolver
-    for stream in youtube_resolver.resolve(video_id, sort=False) or []:
-        # Other kinds of streams (MPEG-DASH turned off in that addon) would need its local server or start with a dialog
-        name = dict(parse_qsl(urlsplit(stream.get('url') or '').query)).get('file')
-        if stream.get('container') != 'mpd' or not name:
+    for stream in _streams(video_id) or []:
+        if stream.get('container') != 'hls' or stream.get('live'):
             continue
-        with xbmcvfs.File(f'special://temp/{YOUTUBE}/{os.path.basename(name)}') as file:
-            text = file.read()
-        return build_manifest(text, sound) if text else None
-    log("no usable stream, is MPEG-DASH turned on in the YouTube addon's settings?", 'warning')
+        headers = {key: value for key, value in (stream.get('headers') or {}).items() if key.lower() != 'accept-encoding'}
+        # Kodi opens an error dialog for links that don't work; this one fails here already
+        playlist = build_playlist(_fetch(stream['url'], headers), sound)
+        if playlist:
+            return {'playlist': playlist.encode('utf-8'), 'headers': headers}
+    log(f'{video_id}: no usable stream', 'warning')
     return None
 
 
@@ -260,18 +227,18 @@ class Lookup:
             yield from found[:MAX_VIDEOS - bool(first)]
 
 
-# ---------------------------------------------------------------- serving the manifest
+# ---------------------------------------------------------------- serving the playlist
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self, body=True):
-        manifest = self.server.manifests.get(self.path)
-        self.send_response(200 if manifest else 404)
-        self.send_header('Content-Type', 'application/dash+xml')
-        self.send_header('Content-Length', str(len(manifest or b'')))
+        playlist = self.server.playlists.get(self.path)
+        self.send_response(200 if playlist else 404)
+        self.send_header('Content-Type', MIME)
+        self.send_header('Content-Length', str(len(playlist or b'')))
         self.send_header('Connection', 'close')
         self.end_headers()
-        if body and manifest:
-            self.wfile.write(manifest)
+        if body and playlist:
+            self.wfile.write(playlist)
 
     def do_HEAD(self):
         self.do_GET(body=False)
@@ -281,7 +248,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class Server:
-    """inputstream.adaptive only takes manifests over http. Only reachable from this device."""
+    """inputstream.adaptive only takes playlists over http. Only reachable from this device."""
 
     def __init__(self):
         self.server = None
@@ -291,8 +258,8 @@ class Server:
             self.server = ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
             self.server.daemon_threads = True
             threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        path = f"{URL_PATH}{stream['id']}.mpd"
-        self.server.manifests = {path: stream['manifest']}
+        path = f"{URL_PATH}{stream['id']}.m3u8"
+        self.server.playlists = {path: stream['playlist']}
         return f'http://127.0.0.1:{self.server.server_address[1]}{path}'
 
     def close(self):
@@ -307,30 +274,23 @@ class Server:
 class RefreshRate:
     """Keeps Kodi from switching the screen to the trailer's frame rate, which turns the screen black for a moment.
 
-    The setting is only changed while a trailer starts whose frame rate doesn't fit, and is remembered on disk until it
-    is back, so it is also restored after a crash.
+    The setting is only changed while a trailer starts, and is remembered on disk until it is back, so it is also
+    restored after a crash.
     """
 
     def __init__(self):
         self.held = False
 
-    @staticmethod
-    def _rpc(method, **params):
-        answer = json.loads(xbmc.executeJSONRPC(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})))
-        return answer.get('result')
-
-    def hold(self, fps):
-        match = re.search(r'@\s*([\d.]+)', xbmc.getInfoLabel('System.ScreenResolution'))
-        screen = float(match.group(1)) if match else 0
-        if self.held or (screen and fps and abs(screen / fps - round(screen / fps)) < 0.002):
+    def hold(self):
+        if self.held:
             return
-        value = (self._rpc('Settings.GetSettingValue', setting=_REFRESH_SETTING) or {}).get('value')
+        value = (rpc('Settings.GetSettingValue', setting=_REFRESH_SETTING) or {}).get('value')
         if not value:
             return
         with open(_REFRESH_FILE, 'w', encoding='utf-8') as file:
             json.dump(value, file)
         self.held = True
-        self._rpc('Settings.SetSettingValue', setting=_REFRESH_SETTING, value=0)
+        rpc('Settings.SetSettingValue', setting=_REFRESH_SETTING, value=0)
 
     def release(self):
         if not self.held and not os.path.exists(_REFRESH_FILE):
@@ -338,7 +298,7 @@ class RefreshRate:
         try:
             with open(_REFRESH_FILE, encoding='utf-8') as file:
                 value = json.load(file)
-            if self._rpc('Settings.SetSettingValue', setting=_REFRESH_SETTING, value=value):
+            if rpc('Settings.SetSettingValue', setting=_REFRESH_SETTING, value=value):
                 os.remove(_REFRESH_FILE)
         except ValueError:
             os.remove(_REFRESH_FILE)
@@ -393,7 +353,8 @@ class TrailerPreview:
         self.started = 0
         self.first_picture = 0
         self.shown = False        # its picture has appeared
-        self.cancelled = False    # stop it as soon as Kodi allows
+        self.cancelled = False    # to be stopped
+        self.asked_to_stop = 0
         self.failures = 0
         self.break_until = 0
 
@@ -445,15 +406,16 @@ class TrailerPreview:
         self.key = self.done, sound
         url = self.server.publish(stream)
         item = xbmcgui.ListItem(self.item['title'], path=url, offscreen=True)
-        item.setMimeType('application/dash+xml')
+        item.setMimeType(MIME)
         item.setContentLookup(False)
         item.setProperty('inputstream', 'inputstream.adaptive')
         if control.kodi_version < 21:
-            item.setProperty('inputstream.adaptive.manifest_type', 'mpd')
+            item.setProperty('inputstream.adaptive.manifest_type', 'hls')
         headers = urlencode(stream['headers'], quote_via=quote)
+        item.setProperty('inputstream.adaptive.manifest_headers', headers)
         item.setProperty('inputstream.adaptive.stream_headers', headers)
-        self.refresh.hold(stream['fps'])
-        self.url, self.started, self.shown, self.cancelled = url, now, False, False
+        self.refresh.hold()
+        self.url, self.started, self.shown, self.cancelled, self.asked_to_stop = url, now, False, False, 0
         log(f"{self.item['title']} ({stream['id']})")
         self.player.play(url, item, True)
 
@@ -463,6 +425,17 @@ class TrailerPreview:
             return self.player.getPlayingFile() == self.url if self.player.isPlaying() else None
         except RuntimeError:
             return None
+
+    def _stop(self, now):
+        """Ask Kodi to stop the trailer, again after a second if it is still playing.
+
+        Not with Player.stop(): that keeps this addon's other threads waiting until Kodi has stopped. Kodi asks our
+        server once more while it stops, so both would wait for each other until that request times out. And not with
+        a built-in function, dialogs swallow those.
+        """
+        if now - self.asked_to_stop > 1:
+            self.asked_to_stop = now
+            rpc('Player.Stop', playerid=1)
 
     def _watch(self, now):
         """Look after the started trailer."""
@@ -476,8 +449,8 @@ class TrailerPreview:
         if not self.cancelled:
             self.cancelled = self._unwanted(now)
         if mine is None:
-            if self.shown or (self.cancelled and now - self.started > START_TIMEOUT):
-                self._finish()  # watched to the end, or never got that far
+            if self.shown or self.asked_to_stop or (self.cancelled and now - self.started > START_TIMEOUT):
+                self._finish()  # over, stopped, or never got that far
             elif now - self.started > START_TIMEOUT:
                 self._failed()
             return
@@ -488,11 +461,11 @@ class TrailerPreview:
         if self.shown and now - self.first_picture > 1:
             self.refresh.release()
         if self.cancelled:
-            self.player.stop()
-            self._finish()
+            self._stop(now)
         elif not self.shown and now - self.started > START_TIMEOUT:
-            self.player.stop()
-            self._failed()
+            log(f'{self.url} shows no picture', 'warning')
+            self._count_failure()
+            self.cancelled = True
 
     @staticmethod
     def _error_dialog():
@@ -519,6 +492,10 @@ class TrailerPreview:
 
     def _failed(self):
         log(f'{self.url} did not start', 'warning')
+        self._count_failure()
+        self._finish()
+
+    def _count_failure(self):
         if self.key:
             self.lookup.failed(*self.key)
         self.failures += 1
@@ -526,7 +503,6 @@ class TrailerPreview:
             self.failures = 0
             self.break_until = time.monotonic() + BREAK
             log(f'{MAX_FAILURES} failures in a row, pausing for {BREAK // 60} minutes', 'warning')
-        self._finish()
 
     def _finish(self):
         self.url = None
@@ -534,7 +510,7 @@ class TrailerPreview:
 
     def close(self):
         if self.url and self._mine():
-            self.player.stop()
+            self._stop(time.monotonic())
         self._finish()
         self.server.close()
 
