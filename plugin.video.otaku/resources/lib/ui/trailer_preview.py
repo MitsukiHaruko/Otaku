@@ -7,18 +7,22 @@ playback it started itself.
 
 The stream is looked up in the background by plugin.video.youtube's resolver module. Playing a plugin.video.youtube
 link instead would block the menu with Kodi's busy dialog for several seconds. The HLS streams are used, because YouTube
-cuts the others off after about a minute. Of their playlist only one quality (and the sound, if wanted) is kept, and it
-is served from here.
+cuts the others off after about a minute. Of their playlist only one quality (and the sound, if wanted) is kept.
+
+Kodi gets everything through a small server in here and not from YouTube directly: when YouTube doesn't answer,
+inputstream.adaptive tries six times for 30 seconds each, and Kodi can neither stop it nor react to keys until then.
 """
+import http.client
 import json
 import os
 import re
+import socket
 import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote, urlencode
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 import xbmc
@@ -40,10 +44,13 @@ MAX_IDLE = 60           # no new trailer this many seconds after the last key pr
 START_TIMEOUT = 20      # seconds a trailer gets to show its first picture
 RELOAD_GRACE = 2        # seconds a widget may be empty while it reloads
 STREAM_AGE = 3600       # seconds a looked up stream is reused (the links work for about six hours)
-FAILED_AGE = 6 * 3600   # seconds until a title without a working trailer is tried again
+FAILED_AGE = 1800       # seconds until a title without a working trailer is tried again
 MAX_FAILURES = 3        # failures in a row before taking a break ...
 BREAK = 1800            # ... of this many seconds
 MAX_HEIGHT = 1080
+NET_TIMEOUT = 3         # seconds without data until a request to YouTube has failed
+SEGMENT_TIME = 10       # seconds a segment (a few seconds of video) may take altogether
+KEEP_SEGMENTS = 3       # looked up titles whose first segments are kept in memory
 MAX_VIDEOS = 3          # videos tried per title
 
 # A missing menu video control or another window, dialog or the screensaver: no trailers
@@ -102,7 +109,7 @@ def _add_module_paths(addon_id, done):
 
 
 def _fetch(url, headers):
-    with urlopen(Request(url, headers=headers), timeout=5) as response:
+    with urlopen(Request(url, headers=headers), timeout=NET_TIMEOUT) as response:
         return response.read().decode('utf-8', 'replace')
 
 
@@ -152,6 +159,107 @@ def build_playlist(text, sound):
     return '\n'.join(result + [stream, url, ''])
 
 
+def localize(video_id, playlist, headers):
+    """Route a playlist of build_playlist through our server. Returns (files, segments), by name, or None.
+
+    The sound segments are plain AAC but YouTube calls them .ts. inputstream.adaptive goes by the ending, looks for TS
+    data in the first 64 KB and only then tries AAC. When the first segment is shorter, the trailer stays silent.
+    """
+    files, segments = {}, {}
+    for kind, pattern in (('sound', r'^#EXT-X-MEDIA:.*?URI="([^"]+)"'), ('video', r'^(https://\S+)$')):
+        match = re.search(pattern, playlist, re.MULTILINE)
+        if not match:
+            continue
+        lines = _fetch(match.group(1), headers).splitlines()
+        if any(line.startswith(('#EXT-X-MAP', '#EXT-X-KEY', '#EXT-X-BYTERANGE')) for line in lines):
+            return None
+        count = 0
+        for index, line in enumerate(lines):
+            if line and not line.startswith('#'):
+                name = f"{video_id}-{kind}{count}.{'aac' if kind == 'sound' else 'ts'}"
+                segments[name] = urljoin(match.group(1), line)
+                lines[index] = name
+                count += 1
+        if not count:
+            return None
+        files[f'{video_id}-{kind}.m3u8'] = '\n'.join(lines + ['']).encode('utf-8')
+        playlist = playlist.replace(match.group(1), f'{video_id}-{kind}.m3u8')
+    files[f'{video_id}.m3u8'] = playlist.encode('utf-8')
+    return files, segments
+
+
+class Download:
+    """One request to YouTube that another thread can end at any time."""
+
+    def __init__(self, url, headers):
+        self.url = url
+        self.headers = headers
+        self.connection = self.sock = None
+        self.aborted = False
+
+    def open(self):
+        self.deadline = time.monotonic() + SEGMENT_TIME
+        url = self.url
+        for _ in range(3):  # redirects
+            parts = urlsplit(url)
+            self.connection = http.client.HTTPSConnection(parts.netloc, timeout=NET_TIMEOUT)
+            try:
+                self.connection.connect()
+                self.sock = self.connection.sock
+                if self.aborted:
+                    raise OSError('aborted')
+                self.connection.request('GET', f'{parts.path}?{parts.query}' if parts.query else parts.path, headers=self.headers)
+                self.response = self.connection.getresponse()
+            except Exception:
+                self.connection.close()
+                raise
+            if self.response.status not in (301, 302, 303, 307):
+                break
+            url = urljoin(url, self.response.getheader('Location') or '')
+            self.connection.close()
+        if self.response.status != 200:
+            self.close()
+            raise OSError(f'HTTP {self.response.status}')
+        self.length_at_start = self.response.length
+
+    def chunks(self):
+        while True:
+            data = self.response.read(65536)
+            if not data:
+                break
+            yield data
+            if time.monotonic() > self.deadline:
+                raise OSError('too slow')
+        if self.response.length:
+            raise OSError('incomplete')
+
+    def abort(self):
+        self.aborted = True
+        if self.sock:
+            _hang_up(self.sock)
+
+    def close(self):
+        if self.connection:
+            self.connection.close()
+
+
+def _hang_up(sock):
+    """Unlike close() this also wakes a thread that is waiting for data."""
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except (OSError, ValueError):
+        pass
+
+
+def _load(url, headers):
+    download = Download(url, headers)
+    try:
+        download.open()
+        return b''.join(download.chunks())
+    finally:
+        download.close()
+
+
 def _streams(video_id):
     import youtube_resolver
     try:
@@ -162,16 +270,20 @@ def _streams(video_id):
 
 
 def _resolve(video_id, sound):
-    """Ask plugin.video.youtube for a video. Returns {'playlist', 'headers'} or None."""
+    """Ask plugin.video.youtube for a video. Returns {'files', 'segments', 'headers', 'first'} or None."""
     _add_module_paths(YOUTUBE, set())
     for stream in _streams(video_id) or []:
         if stream.get('container') != 'hls' or stream.get('live'):
             continue
         headers = {key: value for key, value in (stream.get('headers') or {}).items() if key.lower() != 'accept-encoding'}
-        # Kodi opens an error dialog for links that don't work; this one fails here already
         playlist = build_playlist(_fetch(stream['url'], headers), sound)
         if playlist:
-            return {'playlist': playlist.encode('utf-8'), 'headers': headers}
+            local = localize(video_id, playlist, headers)
+            if local:
+                files, segments = local
+                # Ready before it starts, so it starts fast, and not at all while YouTube doesn't deliver
+                first = {name: _load(url, headers) for name, url in segments.items() if re.search(r'-(sound|video)0\.', name)}
+                return {'files': files, 'segments': segments, 'headers': headers, 'first': first}
     log(f'{video_id}: no usable stream', 'warning')
     return None
 
@@ -215,6 +327,8 @@ class Lookup:
         if len(self.results) > 60:
             self.results.clear()
         self.results[(item['key'], sound)] = (time.monotonic(), stream)
+        for _, older in sorted((found for found in list(self.results.values()) if found[1]), key=lambda found: found[0])[:-KEEP_SEGMENTS]:
+            older['first'] = {}
 
     @staticmethod
     def _video_ids(item):
@@ -228,18 +342,68 @@ class Lookup:
             yield from found[:MAX_VIDEOS - bool(first)]
 
 
-# ---------------------------------------------------------------- serving the playlist
+# ---------------------------------------------------------------- serving the trailer
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self, body=True):
-        playlist = self.server.playlists.get(self.path)
-        self.send_response(200 if playlist else 404)
-        self.send_header('Content-Type', MIME)
-        self.send_header('Content-Length', str(len(playlist or b'')))
+        owner = self.server.owner
+        stream = owner.stream or {}
+        name = self.path[len(URL_PATH):] if self.path.startswith(URL_PATH) else ''
+        data = stream.get('files', {}).get(name) or stream.get('first', {}).get(name)
+        if data or not body:
+            self._head(200 if data or name in stream.get('segments', {}) else 404, len(data or b''), name)
+            if body:
+                self.wfile.write(data)
+        elif name in stream.get('segments', {}) and not owner.stopped:
+            self._relay(owner, stream, name)
+        else:
+            self._head(404, 0, name)
+
+    def _relay(self, owner, stream, name):
+        """Pass a segment on. After two failures in a row everything else is refused, which ends the trailer."""
+        started = False
+        for _ in range(2):
+            download = Download(stream['segments'][name], stream['headers'])
+            request = (self.connection, download)
+            owner.requests.add(request)
+            try:
+                if owner.stopped or owner.stream is not stream:
+                    return
+                download.open()
+                for chunk in download.chunks():
+                    if not started:
+                        started = True
+                        self._head(200, download.length_at_start, name)
+                    try:
+                        self.wfile.write(chunk)
+                    except OSError:
+                        return  # Kodi doesn't want it any more
+                if owner.stream is stream:
+                    owner.failures = 0
+                return
+            except Exception as e:
+                if not download.aborted:
+                    log(f'{name}: {type(e).__name__} {e}', 'warning')
+            finally:
+                owner.requests.discard(request)
+                download.close()
+            if download.aborted or owner.stream is not stream:
+                return  # this trailer is over
+            owner.failures += 1
+            if owner.failures >= 2:
+                owner.stopped = True
+            if started or owner.stopped:
+                break  # once started, only Kodi can ask again
+        if not started:
+            self._head(404, 0, name)
+
+    def _head(self, status, length, name):
+        self.send_response(status)
+        self.send_header('Content-Type', {'m3u8': MIME, 'aac': 'audio/aac'}.get(name.rpartition('.')[2], 'video/mp2t'))
+        if length is not None:
+            self.send_header('Content-Length', str(length))
         self.send_header('Connection', 'close')
         self.end_headers()
-        if body and playlist:
-            self.wfile.write(playlist)
 
     def do_HEAD(self):
         self.do_GET(body=False)
@@ -248,22 +412,43 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
 
+class _HTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    block_on_close = False
+
+    def handle_error(self, request, client_address):
+        pass  # Kodi closing a connection early is normal
+
+
 class Server:
-    """inputstream.adaptive only takes playlists over http. Only reachable from this device."""
+    """Hands the trailer to Kodi. Only reachable from this device."""
 
     def __init__(self):
         self.server = None
+        self.stream = None
+        self.stopped = False    # refuse everything that isn't in memory
+        self.failures = 0
+        self.requests = set()   # (connection to Kodi, download)
 
     def publish(self, stream):
         if not self.server:
-            self.server = ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
-            self.server.daemon_threads = True
+            self.server = _HTTPServer(('127.0.0.1', 0), _Handler)
+            self.server.owner = self
             threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        path = f"{URL_PATH}{stream['id']}.m3u8"
-        self.server.playlists = {path: stream['playlist']}
-        return f'http://127.0.0.1:{self.server.server_address[1]}{path}'
+        self.stream = stream
+        self.stopped = False
+        self.failures = 0
+        return f"http://127.0.0.1:{self.server.server_address[1]}{URL_PATH}{stream['id']}.m3u8"
+
+    def stop(self):
+        """End all downloads, so Kodi doesn't have to wait for them when it stops."""
+        self.stopped = True
+        for connection, download in list(self.requests):
+            _hang_up(connection)  # even if YouTube can't be interrupted right now, Kodi gets its answer
+            download.abort()
 
     def close(self):
+        self.stop()
         if self.server:
             self.server.shutdown()
             self.server.server_close()
@@ -414,9 +599,6 @@ class TrailerPreview:
         item.setProperty('inputstream', 'inputstream.adaptive')
         if control.kodi_version < 21:
             item.setProperty('inputstream.adaptive.manifest_type', 'hls')
-        headers = urlencode(stream['headers'], quote_via=quote)
-        item.setProperty('inputstream.adaptive.manifest_headers', headers)
-        item.setProperty('inputstream.adaptive.stream_headers', headers)
         self.refresh.hold()
         self.url, self.started, self.shown, self.cancelled = url, now, False, False
         self.first_picture = self.asked_to_stop = 0
@@ -437,6 +619,7 @@ class TrailerPreview:
         server once more while it stops, so both would wait for each other until that request times out. And not with
         a built-in function, dialogs swallow those.
         """
+        self.server.stop()
         if now - self.asked_to_stop > 1:
             self.asked_to_stop = now
             rpc('Player.Stop', playerid=1)
@@ -468,8 +651,8 @@ class TrailerPreview:
             self.refresh.release()
         if self.cancelled:
             self._stop(now)
-        elif not self.shown and now - self.started > START_TIMEOUT:
-            log(f'{self.url} shows no picture', 'warning')
+        elif self.server.stopped or (not self.shown and now - self.started > START_TIMEOUT):
+            log(f'{self.url} got stuck', 'warning')
             self._count_failure()
             self.cancelled = True
 
@@ -512,6 +695,7 @@ class TrailerPreview:
 
     def _finish(self):
         self.url = None
+        self.server.stop()
         self.refresh.release()
 
     def close(self):
