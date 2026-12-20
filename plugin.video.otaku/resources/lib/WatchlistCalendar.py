@@ -6,6 +6,7 @@ works the same for AniList, Kitsu, MyAnimeList and Simkl.
 """
 
 import datetime
+import os
 import pickle
 import random
 import time
@@ -150,8 +151,10 @@ def _day_label(airing_at, today=None):
 
 def upcoming_items():
     """List for a home screen row: the full calendar first, then what airs in the next seven days."""
+    picture = os.path.join(control.IMAGES_PATH, 'watchlist-calendar.png')
     items = [utils.allocate_item(control.lang(30558), 'watchlist_calendar', False, False, [], 'airing_anime_calendar.png',
-                                 {'title': control.lang(30558), 'plot': control.lang(30575)}, poster='airing_anime_calendar.png')]
+                                 {'title': control.lang(30558), 'plot': control.lang(30575)}, fanart=picture,
+                                 poster='airing_anime_calendar.png', landscape=picture)]
     if not control.enabled_watchlists():
         return items
     now = time.time()
