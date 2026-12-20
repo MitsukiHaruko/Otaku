@@ -197,8 +197,8 @@ def prefetch_watchlist():
         control.log(f'### Watchlist prefetch failed: {e}', 'warning')
 
 
-WATCHLIST_CHECK_INTERVAL = 120  # seconds between checks for remote watchlist changes
-WATCHLIST_IDLE_CHECKS = 3  # checks without any user input before pausing until the user is back
+WATCHLIST_CHECK_INTERVAL = 30  # seconds between checks; each watchlist also has its own minimum (_ACTIVITY_CHECK_SECONDS)
+WATCHLIST_IDLE_CHECKS = 6  # checks without any user input before pausing until the user is back
 WATCHLIST_POLL_INTERVAL = 10  # seconds between looks at the user's activity (local only, no API call)
 # Home window property that changes with the watchlist. A skin widget reloads by itself with it in its path:
 # plugin://<addon id>/next_up?reload=$INFO[Window(Home).Property(<addon id>.watchlist.reload)]
@@ -206,7 +206,7 @@ WATCHLIST_RELOAD_PROPERTY = f'{control.ADDON_ID}.watchlist.reload'
 
 
 def check_watchlist_changes(seen):
-    """Ask each enabled watchlist whether it changed (one small request each) and signal the widgets if so.
+    """Ask each enabled watchlist whether it changed (at most one small request each) and signal the widgets if so.
 
     seen holds the last known activity per watchlist. It is compared here instead of using the result
     of the check, because opening a list may have noticed the change first. Returns True on a change.

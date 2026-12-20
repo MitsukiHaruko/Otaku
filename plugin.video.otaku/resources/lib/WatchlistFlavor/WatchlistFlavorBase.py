@@ -54,18 +54,20 @@ class WatchlistFlavorBase:
     def watchlist():
         raise NotImplementedError('Should Not be called Directly')
 
+    _ACTIVITY_CHECK_SECONDS = 120  # minimum time between two activity requests to the service
+
     def _should_refresh_cache(self):
         """Check the API's activity endpoint to see if the watchlist has changed remotely.
-        Uses rate-limiting (2 min) so we don't hit the API on every page navigation.
+        Uses rate-limiting (_ACTIVITY_CHECK_SECONDS) so we don't hit the API on every page navigation.
         Returns True if the cache was invalidated (data changed remotely)."""
         from resources.lib.ui.database import (
             get_watchlist_activity, save_watchlist_activity,
             clear_watchlist_cache, is_cache_valid
         )
 
-        # Rate limit: only check the activity API every 2 minutes
+        # Rate limit: don't ask the activity API again too soon
         stored = get_watchlist_activity(self._NAME)
-        if stored and is_cache_valid(stored['last_checked'], 0.033):  # 0.033 hours ~ 2 minutes
+        if stored and is_cache_valid(stored['last_checked'], self._ACTIVITY_CHECK_SECONDS / 3600):
             return False  # Recently checked, trust current cache
 
         try:
