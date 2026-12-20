@@ -1,0 +1,94 @@
+"""seadex_select.py - Auto select a SeaDex release
+===================================================
+When the setting is on, playback goes straight to the show's SeaDex release. If SeaDex lists
+several (or only uncached ones) the user picks one, and the pick is remembered for the show.
+"""
+
+from resources.lib.ui import control, source_utils
+
+_CHOICES = 'seadex.choices'
+_MAX_CHOICES = 100
+
+
+def _clean(title):
+    # Kodi stores list settings joined with '|'
+    return str(title).replace('|', ' ')
+
+
+def _choices():
+    """Remembered picks as [mal_id, hash, title], oldest first."""
+    return [c for c in (entry.split(':', 2) for entry in control.getStringList(_CHOICES)) if len(c) == 3]
+
+
+def _save(choices):
+    control.setStringList(_CHOICES, [':'.join(c) for c in choices[-_MAX_CHOICES:]])
+
+
+def forget(mal_id):
+    choices = _choices()
+    kept = [c for c in choices if c[0] != str(mal_id)]
+    if len(kept) != len(choices):
+        _save(kept)
+
+
+def remember(mal_id, source):
+    kept = [c for c in _choices() if c[0] != str(mal_id)]
+    _save(kept + [[str(mal_id), source['hash'], _clean(source['release_title'])]])
+
+
+def _releases(sources):
+    """One source per SeaDex torrent, cached first, then SeaDex's best releases."""
+    unique = {}
+    for source in sources:
+        if source.get('provider') != 'seadex':
+            continue
+        current = unique.get(source['hash'])
+        if current is None or (source.get('cached') and not current.get('cached')):
+            unique[source['hash']] = source
+    return sorted(unique.values(), key=lambda s: (not s.get('cached'), 'BEST' not in s['info']))
+
+
+def _remembered(mal_id, releases):
+    for choice_id, info_hash, title in _choices():
+        if choice_id == str(mal_id):
+            # Shows released one episode per torrent have a new hash every episode, but the same title
+            return (next((s for s in releases if s['hash'] == info_hash), None)
+                    or next((s for s in releases if _clean(s['release_title']) == title), None))
+    return None
+
+
+def _label(source):
+    state = 'Cached' if source.get('cached') else 'Uncached'
+    tags = ' '.join(i for i in source['info'] if i != 'SEADEX')
+    return ' | '.join(filter(None, (state, source_utils.res[source['quality']], source['size'], tags, source['release_title'])))
+
+
+def play(mal_id, sources, action_args):
+    """Play the show's SeaDex release. Returns False when the normal source flow should run instead."""
+    if not (control.getBool('provider.seadex') and control.getBool('seadex.autoselect')):
+        return False
+    releases = _releases(sources)
+    if not releases:
+        return False
+
+    source = releases[0] if len(releases) == 1 else _remembered(mal_id, releases)
+    if source is None or not source.get('cached'):
+        idx = control.select_dialog(control.lang(30544), [_label(s) for s in releases] + [control.lang(30545)])
+        if idx == -1:
+            control.playList.clear()
+            return True
+        if idx == len(releases):
+            return False
+        source = releases[idx]
+        remember(mal_id, source)
+
+    control.log(f"SeaDex: selected {source['release_title']}")
+    from resources.lib.windows.resolver import Resolver
+    xml_file = 'resolver_alt.xml' if control.getInt('general.dialog') in (5, 6) else 'resolver.xml'
+    resolver = Resolver(xml_file, control.ADDON_PATH, actionArgs=action_args)
+    if resolver.doModal([source], {}, False) or resolver.canceled:
+        return True
+
+    forget(mal_id)
+    control.notify(control.ADDON_NAME, control.lang(30546))
+    return False
