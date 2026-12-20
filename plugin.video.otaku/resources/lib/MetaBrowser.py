@@ -277,8 +277,7 @@ def _fill_backgrounds(episodes, show_meta):
             episode['image']['fanart'] = art['fanart']
 
 
-def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False):
-    from resources.lib import pages
+def _search_args(mal_id, episode, media_type):
     if not (show := database.get_show(mal_id)):
         show = BROWSER.get_anime(mal_id)
     kodi_meta = pickle.loads(show['kodi_meta'])
@@ -296,7 +295,7 @@ def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False
     if mal_mapping and 'thetvdb_part' in mal_mapping:
         part = mal_mapping['thetvdb_part']
 
-    actionArgs = {
+    return {
         'query': kodi_meta['query'],
         'mal_id': mal_id,
         'episode': episode,
@@ -304,16 +303,38 @@ def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False
         'status': kodi_meta['status'],
         'duration': kodi_meta['duration'],
         'media_type': media_type,
-        'rescrape': rescrape,
-        'source_select': source_select,
-        'silent': silent,
         'season': season,
         'part': part,
         'hints': hints,
     }
 
-    sources = pages.getSourcesHelper(actionArgs)
-    return sources
+
+def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False):
+    from resources.lib import pages
+    args = _search_args(mal_id, episode, media_type)
+    args.update(rescrape=rescrape, source_select=source_select, silent=silent)
+    return pages.getSourcesHelper(args)
+
+
+_SETTLED_DAYS = 2  # new releases keep appearing at first, and a search is cached for hours
+
+
+def _is_settled(episode_data, show):
+    """True once an episode is out long enough for its releases to be there."""
+    aired = pickle.loads(episode_data['kodi_meta']).get('info', {}).get('aired')
+    try:
+        return datetime.date.fromisoformat(aired[:10]) <= datetime.date.today() - datetime.timedelta(days=_SETTLED_DAYS)
+    except (TypeError, ValueError):
+        return pickle.loads(show['kodi_meta']).get('status') in FINISHED
+
+
+def prefetch_sources(mal_id, episode):
+    """Search an episode's sources ahead of time. Returns the number of providers with results."""
+    episode_data, show = database.get_episode(mal_id, episode), database.get_show(mal_id)
+    if not (episode_data and show and _is_settled(episode_data, show)):
+        return 0
+    from resources.lib import pages
+    return pages.prefetch(_search_args(mal_id, episode, 'show'))
 
 
 # Lazy-loaded Next Up API instance

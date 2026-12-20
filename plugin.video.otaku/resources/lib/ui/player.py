@@ -187,6 +187,24 @@ class WatchlistPlayer(player):
 
             control.playList.add(url=url, listitem=listitem)
 
+    def _search_next_episode(self):
+        """Once this episode is under way, search the sources of the next one in a run of its own."""
+        start = min(300, self.total_time / 3)
+
+        def _wait():
+            try:
+                playing_file = self.getPlayingFile()
+                while self.isPlaying() and self.getPlayingFile() == playing_file:
+                    if self.getTime() >= start:
+                        control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/prefetch_sources/{self.mal_id}/{int(self.episode) + 1})')
+                        return
+                    xbmc.sleep(5000)
+            except RuntimeError:
+                pass  # playback stopped
+
+        import threading
+        threading.Thread(target=_wait, daemon=True).start()
+
     def getWatchedPercent(self):
         return (self.current_time / self.total_time) * 100 if self.total_time != 0 else 0
 
@@ -267,6 +285,9 @@ class WatchlistPlayer(player):
 
         # Handle different media types
         if self.episodes:
+            if self._watchlist_update and control.getBool('smartplay.prefetch'):
+                self._search_next_episode()
+
             # Handle playlist building if needed
             if self.media_type == 'episode' and playList.size() == 1:
                 self.build_playlist()

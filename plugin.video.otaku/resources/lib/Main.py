@@ -1294,6 +1294,14 @@ def PLAY(payload, params):
     control.exit_code()
 
 
+@Route('prefetch_sources/*')
+def PREFETCH_SOURCES(payload, params):
+    """Runs in the background while the episode before is playing."""
+    mal_id, episode = payload.rsplit("/")
+    found = MetaBrowser.prefetch_sources(mal_id, episode)
+    control.log(f'Searched ahead for episode {episode} of {mal_id}: {found} providers with sources')
+
+
 @Route('play_movie/*')
 def PLAY_MOVIE(payload, params):
     mal_id, eps_watched = payload.rsplit("/")

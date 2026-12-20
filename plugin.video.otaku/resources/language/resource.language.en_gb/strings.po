@@ -2244,3 +2244,11 @@ msgstr ""
 msgctxt "#30576"
 msgid "Your release isn't available"
 msgstr ""
+
+msgctxt "#30577"
+msgid "Search for the Next Episode While Watching"
+msgstr ""
+
+msgctxt "#30578"
+msgid "Searches the sources of the next episode in the background, so it starts faster. The results are kept for 8 hours. Episodes that came out less than 2 days ago are searched when you open them."
+msgstr ""

@@ -52,6 +52,35 @@ def getSourcesHelper(actionArgs):
     return sources_window.doModal()
 
 
+def prefetch(args):
+    """Search all enabled providers without a window, so the next real search finds its results cached.
+
+    The arguments of every call have to match the ones in the Sources workers below.
+    """
+    mal_id, episode, media_type = args['mal_id'], args['episode'], args['media_type']
+    call_args = (args['query'], mal_id, episode, args['status'], media_type, args['season'], args['part'], args['hints'])
+    searches = []
+    if any(control.enabled_debrid().values()):
+        searches += [(mod, key, call_args) for pid, (mod, key) in _TORRENT_MODULES.items() if control.getBool(f'provider.{pid}')]
+    searches += [(mod, key, call_args) for mod, key, enabled, _ in _HOSTER_MODULES.values() if enabled()]
+    for pid, mod, key, _, needs_media_type in _EMBED_MODULES:
+        if control.getBool(f'provider.{pid}'):
+            searches.append((mod, key, (mal_id, episode, media_type) if needs_media_type else (mal_id, episode)))
+
+    def search(item):
+        mod, key, search_args = item
+        try:
+            return database.warm(mod.Sources().get_sources, 8, *search_args, key=key)
+        except Exception as e:
+            control.log(f'Searching ahead failed for {key}: {e}', 'warning')
+            return False
+
+    if not searches:
+        return 0
+    with ThreadPoolExecutor(max_workers=len(searches)) as executor:
+        return sum(executor.map(search, searches))
+
+
 class Sources(GetSources):
     def __init__(self, xml_file, location, actionArgs=None):
         super(Sources, self).__init__(xml_file, location, actionArgs=actionArgs)

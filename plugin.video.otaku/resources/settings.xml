@@ -1159,6 +1159,11 @@
 					<default>true</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="smartplay.prefetch" type="boolean" label="30577" help="30578">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="general.playstyle.movie" type="integer" label="30139" help="">
 					<level>0</level>
 					<default>0</default>

@@ -207,6 +207,24 @@ def get(function, duration, *args, **kwargs):
     return result
 
 
+def warm(function, duration, *args, **kwargs):
+    """Fill the cache ahead of time for a later get() with the same arguments.
+
+    Empty results aren't stored, so the later call looks again. Returns True if something was stored.
+    """
+    key = _hash_function(function, args, kwargs)
+    if 'key' in kwargs:
+        key += kwargs.pop('key')
+    row = cache_get(key)
+    if row and is_cache_valid(row['date'], duration):
+        return False
+    result = function(*args, **kwargs)
+    if not result or (isinstance(result, dict) and not any(result.values())):
+        return False
+    _cache_write(key, repr(result))
+    return True
+
+
 def remove(function, *args, **kwargs):
     """Remove the cached value for a function call."""
     try:
