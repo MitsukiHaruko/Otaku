@@ -49,6 +49,7 @@ MAX_VIDEOS = 3          # videos tried per title
 # A missing menu video control or another window, dialog or the screensaver: no trailers
 _BLOCKED = ('System.HasActiveModalDialog | System.ScreenSaverActive | Window.IsMedia | '
             'Skin.HasSetting(Background.DisableVideo)')
+_BUSY = 'Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'
 _REFRESH_SETTING = 'videoplayer.adjustrefreshrate'
 _REFRESH_FILE = os.path.join(control.dataPath, 'trailer_refresh_rate.json')
 
@@ -408,6 +409,8 @@ class TrailerPreview:
         item = xbmcgui.ListItem(self.item['title'], path=url, offscreen=True)
         item.setMimeType(MIME)
         item.setContentLookup(False)
+        # Kodi notes what was played in its library; this way that is one entry and not one for every trailer
+        item.setProperty('original_listitem_url', f'{PLUGIN_URL}trailer_preview')
         item.setProperty('inputstream', 'inputstream.adaptive')
         if control.kodi_version < 21:
             item.setProperty('inputstream.adaptive.manifest_type', 'hls')
@@ -415,7 +418,8 @@ class TrailerPreview:
         item.setProperty('inputstream.adaptive.manifest_headers', headers)
         item.setProperty('inputstream.adaptive.stream_headers', headers)
         self.refresh.hold()
-        self.url, self.started, self.shown, self.cancelled, self.asked_to_stop = url, now, False, False, 0
+        self.url, self.started, self.shown, self.cancelled = url, now, False, False
+        self.first_picture = self.asked_to_stop = 0
         log(f"{self.item['title']} ({stream['id']})")
         self.player.play(url, item, True)
 
@@ -455,9 +459,11 @@ class TrailerPreview:
                 self._failed()
             return
         if not self.shown and xbmc.getCondVisibility('Player.HasVideo') and xbmc.getInfoLabel('Player.Process(VideoFPS)') not in ('', '0', '0.000'):
-            self.shown = True
-            self.failures = 0
-            self.first_picture = now
+            self.first_picture = self.first_picture or now
+            # Kodi's busy dialog can stay a little longer than that. After two seconds it belongs to something else.
+            if not xbmc.getCondVisibility(_BUSY) or now - self.first_picture > 2:
+                self.shown = True
+                self.failures = 0
         if self.shown and now - self.first_picture > 1:
             self.refresh.release()
         if self.cancelled:
@@ -481,7 +487,7 @@ class TrailerPreview:
             # In Arctic Fuse the Back key opens a playing video in full screen, and Back there returns to the menu, so
             # Back would never leave the widget. Stop instead: the first Back ends the trailer, the next one goes back.
             return xbmc.getSkinDir().startswith('skin.arctic.fuse')
-        if not self.shown and xbmc.getCondVisibility('Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'):
+        if not self.shown and xbmc.getCondVisibility(_BUSY):
             return False  # shown by Kodi while the trailer starts
         key = self.item['key']
         item = selected()
