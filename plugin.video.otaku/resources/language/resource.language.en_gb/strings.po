@@ -2242,5 +2242,5 @@ msgid "Opens the week calendar with everything on your watchlist."
 msgstr ""
 
 msgctxt "#30576"
-msgid "Your release for this show isn't available for this episode"
+msgid "Your release isn't available"
 msgstr ""
