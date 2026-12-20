@@ -42,6 +42,13 @@ def WATCHLIST(payload, params):
     control.draw_items(items, view_type)
 
 
+@Route('watchlist_upcoming')
+def WATCHLIST_UPCOMING(payload, params):
+    """For a home screen row: what airs next on the watchlists, with the calendar as first entry."""
+    from resources.lib import WatchlistCalendar
+    control.draw_items(WatchlistCalendar.upcoming_items(), 'tvshows')
+
+
 @Route('watchlist_calendar')
 def WATCHLIST_CALENDAR(payload, params):
     control.end_without_list()

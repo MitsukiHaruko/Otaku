@@ -2236,3 +2236,7 @@ msgstr ""
 msgctxt "#30574"
 msgid "Ep. %d"
 msgstr ""
+
+msgctxt "#30575"
+msgid "Opens the week calendar with everything on your watchlist."
+msgstr ""
