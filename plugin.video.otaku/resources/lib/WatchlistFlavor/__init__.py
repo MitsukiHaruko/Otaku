@@ -308,6 +308,8 @@ class WatchlistFlavor:
             except Exception as e:
                 control.log(f'Failed to set status on {flavor.flavor_name}: {e}', 'warning')
                 results[flavor.flavor_name] = False
+        if any(results.values()):
+            _status_set(mal_id, status, results.values())
         return results
 
     @staticmethod
@@ -338,6 +340,8 @@ class WatchlistFlavor:
             except Exception as e:
                 control.log(f'Failed to delete from {flavor.flavor_name}: {e}', 'warning')
                 results[flavor.flavor_name] = False
+        if any(results.values()):
+            _deleted(mal_id)
         return results
 
     @staticmethod
@@ -394,7 +398,10 @@ class WatchlistFlavor:
         """Set status on a specific flavor only."""
         flavor = WatchlistFlavor.get_flavor_by_name(flavor_name)
         if flavor:
-            return flavor.update_list_status(mal_id, status)
+            result = flavor.update_list_status(mal_id, status)
+            if result:
+                _status_set(mal_id, status, [result])
+            return result
         return False
 
     @staticmethod
@@ -410,8 +417,26 @@ class WatchlistFlavor:
         """Delete anime from a specific flavor only."""
         flavor = WatchlistFlavor.get_flavor_by_name(flavor_name)
         if flavor:
-            return flavor.delete_anime(mal_id)
+            result = flavor.delete_anime(mal_id)
+            if result:
+                _deleted(mal_id)
+            return result
         return False
+
+
+# ==================== Next episode ready link ====================
+
+def _status_set(mal_id, status, results):
+    """The kept next-episode link goes with the show once it is no longer being watched. A watchlist can
+    answer with the status it kept (an airing show set to completed stays watching), so that one counts."""
+    from resources.lib.ui import ready_link
+    kept = [r for r in results if isinstance(r, str)]
+    ready_link.status_changed(mal_id, kept[0] if kept else status)
+
+
+def _deleted(mal_id):
+    from resources.lib.ui import ready_link
+    ready_link.forget(mal_id)
 
 
 # ==================== Retry Queue Helpers ====================

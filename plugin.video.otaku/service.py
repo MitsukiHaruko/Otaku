@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import xbmc
 
-from resources.lib.ui import control, client, database_sync, trailer_preview
+from resources.lib.ui import control, client, database_sync, ready_link, trailer_preview
 
 
 def refresh_apis():
@@ -486,6 +486,9 @@ if __name__ == "__main__":
     # Prefetch airing calendar in background thread (non-blocking)
     threading.Thread(target=prefetch_calendar, args=(control.getBool('general.kodi.cache'),), daemon=True).start()
     control.log('##################  MAINTENANCE COMPLETE ######################')
+    # Keeps the next-episode links fresh (one small request per kept link every two hours)
+    ready = threading.Thread(target=ready_link.keep_fresh, daemon=True)
+    ready.start()
     if control.getBool('general.kodi.cache'):
         threading.Thread(target=watch_watchlist_changes, daemon=True).start()
         previews = threading.Thread(target=trailer_preview.run, daemon=True)
@@ -497,3 +500,5 @@ if __name__ == "__main__":
             threading.Thread(target=watch_watchlist_changes, daemon=True).start()
         if control.getBool('watchlist.autorefresh') or control.getBool('trailer.preview'):
             trailer_preview.run()
+        else:
+            Monitor().waitForAbort()  # the ready-link thread keeps running

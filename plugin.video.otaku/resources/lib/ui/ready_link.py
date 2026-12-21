@@ -5,8 +5,14 @@ would play with is then known: the SeaDex release auto select would pick, or the
 last watched with (SmartPlay). Its stream link is fetched from the debrid service right away and kept,
 so the next episode starts at once: no source search and no resolving when it is played.
 
-The link is used once, only for that episode, only while the same settings still pick that release, and
-only if it still answers. Otherwise playback goes the normal way.
+One link is kept per show, for the next episode, with no time limit:
+- it is used once, only for that episode, only while the same settings still pick that release;
+- playing that episode replaces it with the link of the episode after (fetched during playback);
+- debrid links expire, so the service checks the kept links now and then (one small HEAD request each)
+  and fetches a new link for the same release when one stopped answering (keep_fresh). A link that
+  expired since is fetched again when played, which costs a few seconds but no search;
+- it is removed with the show: deleted from a watchlist, set to completed, dropped or planned, removed
+  from Otaku's database, or the watch history cleared.
 """
 
 import json
@@ -15,42 +21,62 @@ import time
 
 from resources.lib.ui import control, release_memory
 
-_FILE = 'ready_link.json'
-_MAX_AGE = 6 * 3600  # debrid links last longer; the link is checked before it is used anyway
+_FILE = 'ready_links.json'
+_OLD_FILE = 'ready_link.json'  # one link only, before links were kept per show
 _KINDS = ('torrent', 'hoster')  # cached debrid sources; others need a dialog or expire within minutes
+_CHECK_EVERY = 2 * 3600  # how often the service checks that a kept link still answers
+_KEEP_STATUSES = {'watching', 'current', 'repeating', 'rewatching', 'on_hold', 'paused', 'hold'}
 
 
-def _path():
-    return os.path.join(control.dataPath, _FILE)
+def _path(name=_FILE):
+    return os.path.join(control.dataPath, name)
 
 
-def _save(data):
+def _load():
+    try:
+        os.remove(_path(_OLD_FILE))
+    except OSError:
+        pass
+    try:
+        with open(_path(), encoding='utf-8') as f:
+            links = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return links if isinstance(links, dict) else {}
+
+
+def _save(links):
     try:
         with open(_path(), 'w', encoding='utf-8') as f:
-            json.dump(data, f, default=str)
+            json.dump(links, f, default=str)
     except OSError as e:
         control.log(f'Ready link: not saved: {e}', 'warning')
 
 
-def forget():
-    try:
-        os.remove(_path())
-    except OSError:
-        pass
+def forget(mal_id):
+    links = _load()
+    if links.pop(str(mal_id), None):
+        _save(links)
+
+
+def clear():
+    _save({})
+
+
+def status_changed(mal_id, status):
+    """A watchlist status was set: keep the link while the show is still being watched (or on hold)."""
+    if str(status or '').lower() not in _KEEP_STATUSES:
+        forget(mal_id)
 
 
 def _take(mal_id, episode):
-    """The ready link of this episode, removed from storage. None if there is none or it is too old."""
-    try:
-        with open(_path(), encoding='utf-8') as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return None
-    if data.get('mal_id') != str(mal_id) or data.get('episode') != int(episode):
+    """The ready link of this episode, removed from storage. None if there is none."""
+    links = _load()
+    data = links.get(str(mal_id))
+    if not data or data.get('episode') != int(episode):
         return None  # kept for the episode it is for
-    forget()
-    if time.time() - data.get('time', 0) > _MAX_AGE:
-        return None
+    del links[str(mal_id)]
+    _save(links)
     return data
 
 
@@ -82,28 +108,46 @@ def _pick(mal_id, episode, args):
     return count, None, None
 
 
-def prepare(mal_id, episode, args):
-    """Search the episode ahead and fetch the stream link of the release it will play with.
-
-    Returns the number of providers with new results."""
-    forget()  # a link for another episode is of no use any more
-    count, source, how = _pick(mal_id, episode, args)
-    if not source or source.get('type') not in _KINDS:
-        return count
-    from resources.lib.ui import ffprobe_chapters
+def _fetch(source):
+    """(link, linkinfo) of a release from its debrid service, (None, None) when it has none or it does not answer."""
     from resources.lib.windows import resolver
     link = resolver.resolve_source(resolver.RESOLVERS[source['debrid_provider']], source)
     if not link:
         control.log(f"Ready link: no link for {source['release_title']}", 'warning')
-        return count
+        return None, None
     try:
-        linkinfo = resolver.Resolver.prefetch_play_link(link)
+        return link, resolver.Resolver.prefetch_play_link(link)
     except Exception as e:
         control.log(f'Ready link: link does not answer: {e}', 'warning')
+        return None, None
+
+
+def _answers(link):
+    from resources.lib.windows import resolver
+    try:
+        return resolver.Resolver.prefetch_play_link(link)
+    except Exception:
+        return None
+
+
+def prepare(mal_id, episode, args):
+    """Search the episode ahead and fetch the stream link of the release it will play with.
+
+    Returns the number of providers with new results."""
+    forget(mal_id)  # the link of an earlier episode is of no use any more
+    count, source, how = _pick(mal_id, episode, args)
+    if not source or source.get('type') not in _KINDS:
         return count
+    link, linkinfo = _fetch(source)
+    if not link:
+        return count
+    from resources.lib.ui import ffprobe_chapters
     ffprobe_chapters.attach_to_linkinfo(linkinfo)
-    _save({'mal_id': str(mal_id), 'episode': int(episode), 'how': how, 'source': source,
-           'link': link, 'chapters': linkinfo.get('chapters') or [], 'time': time.time()})
+    now = time.time()
+    links = _load()
+    links[str(mal_id)] = {'mal_id': str(mal_id), 'episode': int(episode), 'how': how, 'source': source, 'link': link,
+                          'chapters': linkinfo.get('chapters') or [], 'time': now, 'checked': now}
+    _save(links)
     control.log(f"Ready link: episode {episode} of {mal_id} is ready ({source['release_title']})")
     return count
 
@@ -113,14 +157,52 @@ def play(mal_id, episode, action_args):
     data = _take(mal_id, episode)
     if not data or not _still_picked(data):
         return False
-    from resources.lib.windows import resolver
-    try:
-        linkinfo = resolver.Resolver.prefetch_play_link(data['link'])  # the link may have expired
-    except Exception as e:
-        control.log(f'Ready link: expired, searching normally: {e}', 'warning')
-        return False
+    link, linkinfo = data['link'], _answers(data['link'])
+    if not linkinfo:
+        # expired: a new link for the same release, still no search
+        control.log('Ready link: expired, fetching a new link for the same release')
+        link, linkinfo = _fetch(data['source'])
+        if not link:
+            return False
     linkinfo['chapters'] = data.get('chapters') or []
     control.log(f"Ready link: playing episode {episode} of {mal_id} at once")
+    from resources.lib.windows import resolver
     xml_file = 'resolver_alt.xml' if control.getInt('general.dialog') in (5, 6) else 'resolver.xml'
-    resolver.Resolver(xml_file, control.ADDON_PATH, actionArgs=action_args).play_ready(data['source'], data['link'], linkinfo)
+    resolver.Resolver(xml_file, control.ADDON_PATH, actionArgs=action_args).play_ready(data['source'], link, linkinfo)
     return True
+
+
+def refresh(now=None):
+    """Check the kept links that were not checked for a while, and fetch a new link where one expired."""
+    now = now or time.time()
+    for mal_id, data in list(_load().items()):
+        if now - data.get('checked', data.get('time', 0)) < _CHECK_EVERY:
+            continue
+        link = data['link'] if _answers(data['link']) else _fetch(data['source'])[0]
+        links = _load()
+        kept = links.get(mal_id)
+        if not kept or kept.get('episode') != data['episode'] or kept.get('link') != data['link']:
+            continue  # played or replaced meanwhile
+        if link:
+            if link != data['link']:
+                control.log(f"Ready link: new link for episode {data['episode']} of {mal_id}")
+            kept.update(link=link, checked=now)
+        else:
+            kept['checked'] = now  # not available now: tried again later, and when played
+        _save(links)
+
+
+def keep_fresh():
+    """Service loop: runs refresh every half hour while nothing plays, until Kodi ends."""
+    import xbmc
+    monitor = xbmc.Monitor()
+    player = xbmc.Player()
+    wait = 120  # first check a while after Kodi started
+    while not monitor.waitForAbort(wait):
+        wait = 1800
+        if player.isPlaying():
+            continue
+        try:
+            refresh()
+        except Exception as e:
+            control.log(f'Ready link: check failed: {e}', 'warning')

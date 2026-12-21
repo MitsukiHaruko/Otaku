@@ -1749,6 +1749,7 @@ def DELETE_ANIME_DATABASE(payload, params):
     database.remove_from_database('show_data', mal_id)
     database.remove_from_database('shows_meta', mal_id)
     release_memory.forget(mal_id)
+    ready_link.forget(mal_id)
     control.notify(control.ADDON_NAME, 'Removed from database')
     control.exit_code()
 
@@ -2114,6 +2115,7 @@ def CLEAR_WATCH_HISTORY(payload, params):
     if os.path.exists(control.watch_history_json):
         os.remove(control.watch_history_json)
     release_memory.clear()
+    ready_link.clear()
     control.refresh()
     if not silent:
         control.notify(f'{control.ADDON_NAME}: Watch History', 'Watch History Successfully Cleared', sound=False)
