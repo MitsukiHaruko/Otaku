@@ -7,9 +7,10 @@ also when other shows were watched in between.
 import json
 import re
 
-from resources.lib.ui import control
+from resources.lib.ui import store
 
-_SETTING = 'smartplay.releases'
+_FILE = 'releases.json'
+_OLD_SETTING = 'smartplay.releases'
 _MAX_SHOWS = 200
 
 _CHECKSUM = re.compile(r'[\[(][0-9A-Fa-f]{8}[\])]')
@@ -22,15 +23,11 @@ _NOT_A_GROUP = {'dl', 'rip', 'ray', 'audio', 'sub', 'subs', 'dub', 'multi', 'hd'
 
 
 def _load():
-    try:
-        shows = json.loads(control.getSetting(_SETTING) or '{}')
-    except ValueError:
-        return {}
-    return shows if isinstance(shows, dict) else {}
+    return store.migrated(_FILE, {}, _OLD_SETTING, lambda old: json.loads(old or '{}'))
 
 
 def _save(shows):
-    control.setSetting(_SETTING, json.dumps(shows, ensure_ascii=False, separators=(',', ':')))
+    store.save(_FILE, shows)
 
 
 def recall(mal_id):
@@ -57,7 +54,7 @@ def forget(mal_id):
 
 
 def clear():
-    control.setSetting(_SETTING, '')
+    store.save(_FILE, {})
 
 
 def _uncached(source):

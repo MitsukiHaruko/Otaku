@@ -5,24 +5,34 @@ several (or only uncached ones) the user picks one, and the pick is remembered f
 SeaDex is searched on its own first; the other providers are only searched when it has nothing.
 """
 
-from resources.lib.ui import control, source_utils
+import re
 
-_CHOICES = 'seadex.choices'
+from resources.lib.ui import control, source_utils, store
+
+_FILE = 'seadex_choices.json'
+_OLD_SETTING = 'seadex.choices'
 _MAX_CHOICES = 100
 
 
 def _clean(title):
-    # Kodi stores list settings joined with '|'
+    # The picks used to be a list setting, which can't hold '|'; titles are compared the same way still
     return str(title).replace('|', ' ')
+
+
+def _from_setting(old):
+    """The picks as the old list setting stored them: 'mal_id:hash:title' joined with ',' (or '|')."""
+    entries = re.split(r'[,|](?=\d+:[0-9A-Fa-f]{8,}:)', old) if old else []
+    return [entry.split(':', 2) for entry in entries]
 
 
 def _choices():
     """Remembered picks as [mal_id, hash, title], oldest first."""
-    return [c for c in (entry.split(':', 2) for entry in control.getStringList(_CHOICES)) if len(c) == 3]
+    choices = store.migrated(_FILE, [], _OLD_SETTING, _from_setting)
+    return [c for c in choices if isinstance(c, list) and len(c) == 3]
 
 
 def _save(choices):
-    control.setStringList(_CHOICES, [':'.join(c) for c in choices[-_MAX_CHOICES:]])
+    store.save(_FILE, choices[-_MAX_CHOICES:])
 
 
 def forget(mal_id):

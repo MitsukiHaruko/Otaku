@@ -20,45 +20,25 @@ One link is kept per show, for the next episode, with no time limit:
 All links are in one small file (ready_links.json).
 """
 
-import json
-import os
 import time
 
-from resources.lib.ui import control, release_memory
+from resources.lib.ui import control, release_memory, store
 
 _FILE = 'ready_links.json'
 _STATE = 'ready_links_cleanup.json'  # time of the last weekly look, shows that looked removed once
 _WEEK = 7 * 86400
 _UNUSED = 30 * 86400  # without a watchlist to ask: links older than this are removed
-_OLD_FILE = 'ready_link.json'  # one link only, before links were kept per show
 _KINDS = ('torrent', 'hoster')  # cached debrid sources; others need a dialog or expire within minutes
 _LINK_LIFE = {'TorBox': 3 * 3600}  # links known to be dead after this: fetched again without checking first
 _KEEP_STATUSES = {'watching', 'current', 'repeating', 'rewatching', 'on_hold', 'paused', 'hold'}
 
 
-def _path(name=_FILE):
-    return os.path.join(control.dataPath, name)
-
-
 def _load():
-    try:
-        os.remove(_path(_OLD_FILE))
-    except OSError:
-        pass
-    try:
-        with open(_path(), encoding='utf-8') as f:
-            links = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return links if isinstance(links, dict) else {}
+    return store.load(_FILE, {})
 
 
 def _save(links):
-    try:
-        with open(_path(), 'w', encoding='utf-8') as f:
-            json.dump(links, f, default=str)
-    except OSError as e:
-        control.log(f'Ready link: not saved: {e}', 'warning')
+    store.save(_FILE, links)
 
 
 def forget(mal_id):
@@ -69,10 +49,7 @@ def forget(mal_id):
 
 def clear():
     _save({})
-    try:
-        os.remove(_path(_STATE))
-    except OSError:
-        pass
+    store.remove(_STATE)
 
 
 def status_changed(mal_id, status):
@@ -187,20 +164,12 @@ def play(mal_id, episode, action_args):
 
 
 def _load_state():
-    try:
-        with open(_path(_STATE), encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        state = {}
+    state = store.load(_STATE, {})
     return {'last': state.get('last') or 0, 'pending': state.get('pending') or []}
 
 
 def _save_state(state):
-    try:
-        with open(_path(_STATE), 'w', encoding='utf-8') as f:
-            json.dump(state, f)
-    except OSError:
-        pass
+    store.save(_STATE, state)
 
 
 def _list_verdict(flavors, mal_id):

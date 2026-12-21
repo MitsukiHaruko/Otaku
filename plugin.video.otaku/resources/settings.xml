@@ -4031,20 +4031,6 @@
 					</constraints>
 					<visible>false</visible>
 				</setting>
-				<setting id="seadex.choices" type="list[String]" help="">
-					<level>4</level>
-					<default/>
-					<constraints>
-						<allowempty>true</allowempty>
-					</constraints>
-				</setting>
-				<setting id="smartplay.releases" type="string" label="" help="">
-					<level>4</level>
-					<default/>
-					<constraints>
-						<allowempty>true</allowempty>
-					</constraints>
-				</setting>
 				<setting id="addon.last_watched" type="string" label="" help="">
 					<level>4</level>
 					<default/>

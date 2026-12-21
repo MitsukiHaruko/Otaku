@@ -1,6 +1,5 @@
-from resources.lib.ui import source_utils, client, control
+from resources.lib.ui import source_utils, client, control, store
 
-import json
 import os
 import time
 from datetime import datetime, timezone
@@ -11,39 +10,25 @@ _KEPT_FILE = 'torbox_torrents.json'
 _KEPT_MAX_AGE = 30 * 86400  # TorBox removes downloads that were not used for about 30 days
 
 
-def _kept_path():
-    return os.path.join(control.dataPath, _KEPT_FILE)
+def _kept_fresh(kept):
+    now = time.time()
+    return {h: t for h, t in kept.items() if isinstance(t, dict) and now - t.get('used', 0) < _KEPT_MAX_AGE}
 
 
 def _kept_load():
-    try:
-        with open(_kept_path(), encoding='utf-8') as f:
-            kept = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    now = time.time()
-    return {h: t for h, t in kept.items() if isinstance(t, dict) and now - t.get('used', 0) < _KEPT_MAX_AGE} \
-        if isinstance(kept, dict) else {}
+    return _kept_fresh(store.load(_KEPT_FILE, {}))
 
 
 def trim_kept():
     """Drop torrents unused for 30 days from the list (TorBox has removed them by then)."""
-    kept = _kept_load()
-    try:
-        with open(_kept_path(), encoding='utf-8') as f:
-            stored = len(json.load(f))
-    except (OSError, ValueError, TypeError):
-        return
-    if stored != len(kept):
+    stored = store.load(_KEPT_FILE, {})
+    kept = _kept_fresh(stored)
+    if len(kept) != len(stored):
         _kept_save(kept)
 
 
 def _kept_save(kept):
-    try:
-        with open(_kept_path(), 'w', encoding='utf-8') as f:
-            json.dump(kept, f)
-    except OSError as e:
-        control.log(f'TorBox: kept torrents not saved: {e}', 'warning')
+    store.save(_KEPT_FILE, kept)
 
 
 class TorBox:
