@@ -23,6 +23,11 @@ from resources.lib import indexers
 from resources.lib.windows.base_window import close_playback_windows
 
 
+def _play_next_bar():
+    """Next episode offered in a bar over the menu after the episode (JellyCon), not during it."""
+    return control.getInt('playingnext.style') == 1
+
+
 def _lang3(code):
     """Kodi reports track languages as 'jpn' or, in newer versions, 'ja' / 'ja-JP': compare
     them as ISO 639-2 ('jpn') so the preferred audio and subtitle settings keep matching."""
@@ -288,8 +293,9 @@ class WatchlistPlayer(player):
             if self._watchlist_update and control.getBool('smartplay.prefetch'):
                 self._search_next_episode()
 
-            # Handle playlist building if needed
-            if self.media_type == 'episode' and playList.size() == 1:
+            # Handle playlist building if needed. Not with the Play Next bar: like JellyCon, the episode
+            # ends, Kodi goes back to the menu and the bar offers the next one
+            if self.media_type == 'episode' and playList.size() == 1 and not _play_next_bar():
                 self.build_playlist()
 
             # Wait for embed / AniSkip / AnimeSkip, then ffprobe chapters as last fallback
@@ -310,14 +316,54 @@ class WatchlistPlayer(player):
         else:
             self.onWatchedPercent()
 
-        # Optimized playback monitoring with longer sleep intervals
+        # Playback monitoring; the position is kept for the Play Next bar and the resume point
         while self.isPlaying():
-            self.current_time = int(self.getTime())
-            xbmc.sleep(10000)  # Reduced frequency from 5s to 10s
+            try:
+                self.current_time = int(self.getTime())
+            except RuntimeError:
+                break  # stopped between the check and the call
+            xbmc.sleep(1000)
 
         # Cleanup
         if self._monitor:
             del self._monitor
+
+        if self.episodes and _play_next_bar():
+            self._offer_next_episode()
+
+    def _offer_next_episode(self):
+        """JellyCon's way: once the episode has stopped after it was watched (at its end, or stopped by the
+        user past the watched percentage), offer the next one in a bar over the menu."""
+        if not self.total_time or self.current_time * 100 / self.total_time < self.update_percent:
+            return
+        next_episode = int(self.episode) + 1
+        episode = database.get_episode(self.mal_id, next_episode)
+        if not episode:
+            return
+        info = pickle.loads(episode['kodi_meta']).get('info', {})
+        aired = str(info.get('aired') or '')[:10]
+        if aired and aired > time.strftime('%Y-%m-%d'):
+            return  # not out yet
+        monitor = xbmc.Monitor()
+        for _ in range(40):  # wait until Kodi is back in the menu
+            if not self.isPlaying() and xbmcgui.getCurrentWindowId() != 12005:
+                break
+            if monitor.waitForAbort(0.25):
+                return
+        if self.isPlaying():
+            return  # something else is playing now
+        from resources.lib.windows.play_next_bar import PlayNextBar
+        bar = PlayNextBar('play_next_bar.xml', control.ADDON_PATH, actionArgs={
+            'show_title': info.get('tvshowtitle') or '',
+            'episode': next_episode,
+            'episode_title': info.get('title') or '',
+        })
+        bar.doModal()
+        if bar.play_called:
+            control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')
+        else:
+            control.execute('Container.Refresh')  # like JellyCon: watched marks and rows up to date
+        del bar
 
     # ── Skip Intro / Outro / Playing Next ──────────────────────────────
 
@@ -359,7 +405,8 @@ class WatchlistPlayer(player):
     def _handle_outro_and_playing_next(self):
         """Handle outro skip and playing next functionality with fallbacks - optimized"""
         # Get user's playing next setting
-        playnext_enabled = control.getBool('smartplay.playingnextdialog')
+        # The Play Next bar comes after the episode; no Playing Next dialog before its end then
+        playnext_enabled = control.getBool('smartplay.playingnextdialog') and not _play_next_bar()
         playnext_time = control.getInt('playingnext.time') if playnext_enabled else 0
 
         # Proceed if: playnext is enabled OR outro auto-skip is enabled
@@ -724,11 +771,6 @@ class PlayerDialogs(xbmc.Player):
         from resources.lib.windows.playing_next import PlayingNext
         args = self._get_next_item_args()
         args['skipoutro_end'] = skipoutro_end
-        if control.getInt('playingnext.style') == 1:
-            # JellyCon's bar at the top, also in place of the skip outro dialog
-            from resources.lib.windows.play_next_bar import PlayNextBar
-            PlayNextBar('play_next_bar.xml', control.ADDON_PATH, actionArgs=args).doModal()
-            return
         if skipoutro_aniskip:
             dialog_mapping = {
                 0: 'skip_outro_default.xml',
@@ -794,14 +836,10 @@ class PlayerDialogs(xbmc.Player):
     def _get_next_item_args():
         current_position = playList.getposition()
         _next_info = playList[current_position + 1]
-        tag = _next_info.getVideoInfoTag()
         next_info = {
             'item_type': "playing_next",
             'thumb': [_next_info.getArt('thumb')],
-            'name': _next_info.getLabel(),
-            'show_title': tag.getTVShowTitle(),
-            'episode': tag.getEpisode(),
-            'episode_title': tag.getTitle() or _next_info.getLabel(),
+            'name': _next_info.getLabel()
         }
         return next_info
 

@@ -2310,17 +2310,17 @@ msgid "Close"
 msgstr ""
 
 msgctxt "#30593"
-msgid "Playing Next style"
+msgid "Next episode"
 msgstr ""
 
 msgctxt "#30594"
-msgid "Dialog: the Playing Next / Skip Outro dialog in the style chosen under Dialogs. Bar: the bar at the top of the screen like JellyCon's; Play Next starts the next episode at once."
+msgid "Dialog: the Playing Next dialog shortly before the end, and the next episode plays by itself. Bar: like JellyCon, the episode ends, Kodi goes back to the menu and a bar at the top offers the next episode; Play Next starts it at once."
 msgstr ""
 
 msgctxt "#30595"
-msgid "Dialog"
+msgid "Dialog before the end"
 msgstr ""
 
 msgctxt "#30596"
-msgid "Bar (JellyCon)"
+msgid "Bar after the episode (JellyCon)"
 msgstr ""

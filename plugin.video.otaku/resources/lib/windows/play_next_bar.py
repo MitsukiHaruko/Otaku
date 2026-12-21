@@ -1,14 +1,14 @@
-"""play_next_bar.py - The "Play Next" bar at the top of the screen near the end of an episode
-==========================================================================================
-Looks and works like JellyCon's (plugin.video.jellycon, playnext.py / PlayNextDialog.xml): the show on the
-left, the next episode in the middle, "Play Next" and "Close" on the right. Play Next starts the next
-episode at once; its stream link is usually fetched already (ready_link). Close only hides the bar: the
-episode plays to its end and the next one follows as usual. The bar goes away when the episode ends.
+"""play_next_bar.py - The "Play Next" bar shown over the menu once an episode has ended
+====================================================================================
+Looks and works like JellyCon's (plugin.video.jellycon: PlayNextDialog.xml, dialogs.PlayNextDialog and
+play_utils.prompt_for_stop_actions): when playback stops after the episode was watched (at its end, or
+stopped by the user after the watched percentage), Kodi goes back to the menu and this bar appears at the
+top with the show on the left, the next episode in the middle and "Play Next" and "Close" on the right.
+Play Next starts the next episode, usually at once because its stream link was fetched while the episode
+before played (ready_link). Close only closes the bar.
 """
 
-import xbmc
-
-from resources.lib.windows.base_window import BaseWindow, playback_windows
+from resources.lib.windows.base_window import BaseWindow
 
 PLAY_NEXT = 3013
 CLOSE = 3014
@@ -26,39 +26,19 @@ def episode_label(number, title):
 class PlayNextBar(BaseWindow):
     def __init__(self, xml_file, xml_location, actionArgs=None):
         super().__init__(xml_file, xml_location, actionArgs=actionArgs)
-        self.player = xbmc.Player()
-        self.playing_file = self.player.getPlayingFile()
         self.show_title = actionArgs.get('show_title') or ''
         self.episode_text = episode_label(actionArgs.get('episode'), actionArgs.get('episode_title'))
-        self.closed = False
+        self.play_called = False
 
     def onInit(self):
         self.getControl(3011).setLabel(self.show_title)
         self.getControl(3012).setLabel(self.episode_text)
         self.setFocusId(PLAY_NEXT)
-        try:
-            while not self.closed and self.player.isPlaying() and self.player.getPlayingFile() == self.playing_file:
-                xbmc.sleep(500)
-        except RuntimeError:
-            pass  # playback stopped
-        self.close()
-
-    def doModal(self):
-        playback_windows.add(self)
-        try:
-            super().doModal()
-        finally:
-            playback_windows.discard(self)
-
-    def close(self):
-        self.closed = True
-        super().close()
 
     def onClick(self, control_id):
         if control_id == PLAY_NEXT:
+            self.play_called = True
             self.close()
-            # The next playlist item starts now; with a ready link it plays within about a second
-            self.player.playnext()
         elif control_id == CLOSE:
             self.close()
 

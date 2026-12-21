@@ -1199,6 +1199,8 @@ def PLAY(payload, params):
     source_select = bool(params.get('source_select'))
     rescrape = bool(params.get('rescrape'))
     show_all_sources = bool(params.get('show_all_sources'))
+    # Started from the Play Next bar over the menu: no plugin handle, play it like from the context menu
+    from_bar = bool(params.get('from_bar'))
     resume = params.get('resume')
     if rating := params.get('rating'):
         params['rating'] = ast.literal_eval(rating)
@@ -1247,7 +1249,7 @@ def PLAY(payload, params):
         elif context == 1:
             resume = None
 
-    _mock_args = {"mal_id": mal_id, "episode": episode, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
+    _mock_args = {"mal_id": mal_id, "episode": episode, 'play': True, 'resume': resume, 'context': rescrape or source_select or from_bar, 'params': params}
     if not (source_select or rescrape or show_all_sources):
         # Fetched while the episode before played: starts at once, no search
         if ready_link.play(mal_id, episode, _mock_args):
