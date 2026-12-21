@@ -1214,7 +1214,9 @@ def PLAY(payload, params):
             MetaBrowser.get_anime_init(mal_id)
             episode_data = database.get_episode(mal_id, episode)
         if episode_data:
+            path = params['path']
             params = pickle.loads(episode_data['kodi_meta'])
+            params['path'] = path  # where the resume point is saved (playback without a plugin handle)
         else:
             # Fallback: build minimal params from show database
             # This ensures metadata is available even for episodes not yet indexed
