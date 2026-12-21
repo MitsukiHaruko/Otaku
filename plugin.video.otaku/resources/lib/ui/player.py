@@ -403,8 +403,7 @@ class WatchlistPlayer(player):
             return False
         if xbmc.getCondVisibility('Player.Paused'):
             return True
-        art = xbmc.getInfoLabel('Player.Art(fanart)') or xbmc.getInfoLabel('Player.Art(tvshow.fanart)')
-        play_next_curtain.show(control.ADDON_PATH, art, lambda: self.ended)
+        play_next_curtain.show(control.ADDON_PATH, lambda: self.ended)
         return True
 
     def _still_playing(self):
