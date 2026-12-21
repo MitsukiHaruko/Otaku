@@ -724,6 +724,11 @@ class PlayerDialogs(xbmc.Player):
         from resources.lib.windows.playing_next import PlayingNext
         args = self._get_next_item_args()
         args['skipoutro_end'] = skipoutro_end
+        if control.getInt('playingnext.style') == 1:
+            # JellyCon's bar at the top, also in place of the skip outro dialog
+            from resources.lib.windows.play_next_bar import PlayNextBar
+            PlayNextBar('play_next_bar.xml', control.ADDON_PATH, actionArgs=args).doModal()
+            return
         if skipoutro_aniskip:
             dialog_mapping = {
                 0: 'skip_outro_default.xml',
@@ -789,10 +794,14 @@ class PlayerDialogs(xbmc.Player):
     def _get_next_item_args():
         current_position = playList.getposition()
         _next_info = playList[current_position + 1]
+        tag = _next_info.getVideoInfoTag()
         next_info = {
             'item_type': "playing_next",
             'thumb': [_next_info.getArt('thumb')],
-            'name': _next_info.getLabel()
+            'name': _next_info.getLabel(),
+            'show_title': tag.getTVShowTitle(),
+            'episode': tag.getEpisode(),
+            'episode_title': tag.getTitle() or _next_info.getLabel(),
         }
         return next_info
 

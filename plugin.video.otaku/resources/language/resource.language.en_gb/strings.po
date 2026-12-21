@@ -2300,3 +2300,27 @@ msgstr ""
 msgctxt "#30590"
 msgid "On a title's page. Every episode keeps its own banner, without cycling. When there are more episodes than banners, the banners repeat. Off: all episodes have the same banner, or cycle through them."
 msgstr ""
+
+msgctxt "#30591"
+msgid "Play Next"
+msgstr ""
+
+msgctxt "#30592"
+msgid "Close"
+msgstr ""
+
+msgctxt "#30593"
+msgid "Playing Next style"
+msgstr ""
+
+msgctxt "#30594"
+msgid "Dialog: the Playing Next / Skip Outro dialog in the style chosen under Dialogs. Bar: the bar at the top of the screen like JellyCon's; Play Next starts the next episode at once."
+msgstr ""
+
+msgctxt "#30595"
+msgid "Dialog"
+msgstr ""
+
+msgctxt "#30596"
+msgid "Bar (JellyCon)"
+msgstr ""
