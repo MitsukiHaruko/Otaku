@@ -330,12 +330,13 @@ def _is_settled(episode_data, show):
 
 
 def prefetch_sources(mal_id, episode):
-    """Search an episode's sources ahead of time. Returns the number of providers with results."""
+    """Search an episode's sources ahead of time, and fetch the stream link of the release it will play
+    with (ready_link). Returns the number of providers with results."""
     episode_data, show = database.get_episode(mal_id, episode), database.get_show(mal_id)
     if not (episode_data and show and _is_settled(episode_data, show)):
         return 0
-    from resources.lib import pages
-    return pages.prefetch(_search_args(mal_id, episode, 'show'))
+    from resources.lib.ui import ready_link
+    return ready_link.prepare(mal_id, episode, _search_args(mal_id, episode, 'show'))
 
 
 # Lazy-loaded Next Up API instance

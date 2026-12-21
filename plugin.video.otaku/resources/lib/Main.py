@@ -26,7 +26,7 @@ import sys
 import random
 
 from resources.lib import MetaBrowser
-from resources.lib.ui import control, database, release_memory, themes, trailers, utils
+from resources.lib.ui import control, database, ready_link, release_memory, themes, trailers, utils
 from resources.lib.ui.router import Route, multi_route
 from resources.lib.WatchlistIntegration import add_watchlist
 from resources.lib.windows import seadex_select
@@ -1248,8 +1248,12 @@ def PLAY(payload, params):
             resume = None
 
     _mock_args = {"mal_id": mal_id, "episode": episode, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
-    if not (source_select or rescrape or show_all_sources) and seadex_select.play_first(mal_id, episode, 'show', _mock_args):
-        return control.exit_code()
+    if not (source_select or rescrape or show_all_sources):
+        # Fetched while the episode before played: starts at once, no search
+        if ready_link.play(mal_id, episode, _mock_args):
+            return control.exit_code()
+        if seadex_select.play_first(mal_id, episode, 'show', _mock_args):
+            return control.exit_code()
 
     sources = MetaBrowser.get_sources(mal_id, episode, 'show', rescrape, source_select)
     if sources:

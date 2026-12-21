@@ -58,6 +58,17 @@ def _remembered(mal_id, releases):
     return None
 
 
+def releases(sources):
+    """The SeaDex releases among the sources, cached first, then SeaDex's best releases."""
+    return _releases(sources)
+
+
+def automatic(mal_id, found):
+    """The release that plays without asking: the only one, or the remembered one, if cached. Else None."""
+    source = found[0] if len(found) == 1 else _remembered(mal_id, found)
+    return source if source and source.get('cached') else None
+
+
 def _label(source):
     state = 'Cached' if source.get('cached') else 'Uncached'
     tags = ' '.join(i for i in source['info'] if i != 'SEADEX')
@@ -95,8 +106,8 @@ def play(mal_id, sources, action_args):
     if not releases:
         return False
 
-    source = releases[0] if len(releases) == 1 else _remembered(mal_id, releases)
-    if source is None or not source.get('cached'):
+    source = automatic(mal_id, releases)
+    if source is None:
         idx = control.select_dialog(control.lang(30544), [_label(s) for s in releases] + [control.lang(30545)])
         if idx == -1:
             control.playList.clear()
