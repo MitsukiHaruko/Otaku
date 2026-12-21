@@ -68,6 +68,7 @@ class WatchlistPlayer(player):
         self._skip_processed = False
 
         self.total_time = None
+        self.ended = 0  # when Kodi said playback ended or stopped; the player isn't asked anything after that
         self.delay_time = control.getInt('skipintro.delay')
         self.skipintro_aniskip_enable = control.getBool('skipintro.aniskip.enable')
         self.skipintro_aniskip_auto = control.getBool('skipintro.aniskip.auto')
@@ -134,6 +135,7 @@ class WatchlistPlayer(player):
     # ── Playback Callbacks ────────────────────────────────────────────────
 
     def onPlayBackStopped(self):
+        self.ended = self.ended or time.time()
         close_playback_windows()
         control.closeBusyDialog()
         playList.clear()
@@ -155,6 +157,7 @@ class WatchlistPlayer(player):
                 control.jsonrpc(query)
 
     def onPlayBackEnded(self):
+        self.ended = self.ended or time.time()
         close_playback_windows()
         control.closeBusyDialog()
 
@@ -316,13 +319,17 @@ class WatchlistPlayer(player):
         else:
             self.onWatchedPercent()
 
-        # Playback monitoring; the position is kept for the Play Next bar and the resume point
-        while self.isPlaying():
+        # Playback monitoring; the position is kept for the Play Next bar and the resume point. Kodi's
+        # "ended" message stops it at once: asking the player while it closes a stream can take seconds.
+        while not self.ended and self._still_playing():
             try:
                 self.current_time = int(self.getTime())
             except RuntimeError:
                 break  # stopped between the check and the call
-            xbmc.sleep(1000)
+            for _ in range(4):
+                if self.ended:
+                    break
+                xbmc.sleep(250)  # Kodi's messages (onPlayBackEnded) are handled while sleeping
 
         ended = time.time()
         # Cleanup
@@ -331,6 +338,13 @@ class WatchlistPlayer(player):
 
         if self.episodes and _play_next_bar():
             self._offer_next_episode(ended)
+
+    def _still_playing(self):
+        started = time.time()
+        playing = self.isPlaying()
+        if time.time() - started > 0.5:
+            control.log(f'Player: isPlaying took {time.time() - started:.1f} s', 'info')
+        return playing
 
     def _offer_next_episode(self, ended=None):
         """JellyCon's way: once the episode has stopped after it was watched (at its end, or stopped by the
@@ -347,11 +361,11 @@ class WatchlistPlayer(player):
             return  # not out yet
         monitor = xbmc.Monitor()
         for _ in range(40):  # wait until Kodi is back in the menu
-            if not self.isPlaying() and xbmcgui.getCurrentWindowId() != 12005:
+            if (self.ended or not self._still_playing()) and xbmcgui.getCurrentWindowId() != 12005:
                 break
             if monitor.waitForAbort(0.25):
                 return
-        if self.isPlaying():
+        if not self.ended and self._still_playing():
             return  # something else is playing now
         menu = time.time()
         from resources.lib.windows.play_next_bar import PlayNextBar
@@ -361,7 +375,9 @@ class WatchlistPlayer(player):
             'episode_title': info.get('title') or '',
         })
         if ended:
-            control.log(f'Play Next bar: menu back after {menu - ended:.1f} s, bar made after {time.time() - ended:.1f} s')
+            told = f'{ended - self.ended:.1f} s after Kodi said it ended, ' if self.ended else ''
+            control.log(f'Play Next bar: playback check left {told}menu back {menu - ended:.1f} s and bar made '
+                        f'{time.time() - ended:.1f} s after that', 'info')
         bar.doModal()
         if bar.play_called:
             control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')
