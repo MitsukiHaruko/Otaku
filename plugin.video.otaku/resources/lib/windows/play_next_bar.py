@@ -32,7 +32,9 @@ def episode_label(number, title):
 
 class PlayNextBar(BaseWindow):
     def __init__(self, xml_file, xml_location, actionArgs=None):
-        super().__init__(xml_file, xml_location, actionArgs=actionArgs)
+        # Not BaseWindow.__init__: it closes Kodi's loading spinner, asking getCondVisibility while Kodi lists the
+        # menu behind the bar (see Player._offer_next_episode)
+        xbmcgui.WindowXMLDialog.__init__(self, xml_file, xml_location)
         self.show_title = actionArgs.get('show_title') or ''
         self.episode_text = episode_label(actionArgs.get('episode'), actionArgs.get('episode_title'))
         self.play_called = False

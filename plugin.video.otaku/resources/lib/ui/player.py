@@ -397,9 +397,13 @@ class WatchlistPlayer(player):
         aired = str(info.get('aired') or '')[:10]
         if aired and aired > time.strftime('%Y-%m-%d'):
             return  # not out yet
+        # Kodi said the episode ended: it is on its way back to the menu, and doModal() shows the bar once the menu
+        # is ready. Nothing is asked before: xbmc.getInfoLabel / getCondVisibility / xbmcgui.getCurrentWindowId
+        # keep Python's lock while they wait for the screen, and the screen is waiting for the plugin that
+        # lists the menu again, which needs that lock (the bar came 3 s late, the menu stayed blank).
         monitor = xbmc.Monitor()
-        for _ in range(40):  # wait until Kodi is back in the menu
-            if (self.ended or not self._still_playing()) and xbmcgui.getCurrentWindowId() != 12005:
+        for _ in range(0 if self.ended else 40):  # without Kodi's message: wait until it is back in the menu
+            if not self._still_playing() and xbmcgui.getCurrentWindowId() != 12005:
                 break
             if monitor.waitForAbort(0.25):
                 return
