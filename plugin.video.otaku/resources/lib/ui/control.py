@@ -832,7 +832,8 @@ def draw_items(video_data, content_type='', title_page=False):
             elif content_type == 'episodes':
                 xbmc.executebuiltin('Container.SetViewMode(%d)' % get_view_type(getSetting('interface.episode.view')))
 
-    if content_type == "episodes" and getBool('general.smart.scroll.enable'):
+    # Not under the Play Next bar: the jump's builtins go to the dialog on top and take its focus
+    if content_type == "episodes" and getBool('general.smart.scroll.enable') and not homeWindow.getProperty('otaku.playnextbar.open'):
         if getBool('interface.viewtype'):
             xbmc.sleep(150)  # View mode change can repaint the list; let infolabels settle
         wait_loop(50, 4500, f"plugin://{ADDON_ID}/animes", f'plugin://{ADDON_ID}/watchlist_to_ep',

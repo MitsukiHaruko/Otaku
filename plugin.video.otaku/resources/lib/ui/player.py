@@ -24,6 +24,9 @@ from resources.lib import indexers
 from resources.lib.windows.base_window import close_playback_windows
 
 
+_QUIET_END = 3  # seconds before the end in which the player's position isn't asked any more
+
+
 def _play_next_bar():
     """Next episode offered in a bar over the menu after the episode (JellyCon), not during it."""
     return control.getInt('playingnext.style') == 1
@@ -327,11 +330,19 @@ class WatchlistPlayer(player):
 
         # Playback monitoring; the position is kept for the Play Next bar and the resume point. Kodi's
         # "ended" message stops it at once: asking the player while it closes a stream can take seconds.
+        # The position isn't asked in the last seconds: while Kodi closes the stream at the end, getTime() can
+        # block for seconds, and Kodi's ended message only arrives once Otaku is back in xbmc.sleep.
+        quiet_since = 0
         while not self.ended and self._still_playing():
-            try:
-                self.current_time = int(self.getTime())
-            except RuntimeError:
-                break  # stopped between the check and the call
+            left = self.total_time - self.current_time if self.total_time else _QUIET_END + 1
+            if left > _QUIET_END or (quiet_since and time.time() - quiet_since > 8):  # 8 s: paused or seeked back
+                try:
+                    self.current_time = int(self.getTime())
+                except RuntimeError:
+                    break  # stopped between the check and the call
+                quiet_since = 0
+            elif not quiet_since:
+                quiet_since = time.time()
             for _ in range(4):
                 if self.ended:
                     break
@@ -400,6 +411,7 @@ class WatchlistPlayer(player):
             control.log(f'Play Next bar: menu back {menu - ended:.1f} s and bar made {time.time() - ended:.1f} s '
                         f'after Kodi said the episode ended', 'info')
         bar.doModal()
+        control.homeWindow.clearProperty('otaku.playnextbar.open')  # also if the bar was closed by Kodi itself
         if bar.play_called:
             control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')
         else:
@@ -451,12 +463,14 @@ class WatchlistPlayer(player):
         playnext_time = control.getInt('playingnext.time') if playnext_enabled else 0
 
         # Proceed if: playnext is enabled OR outro auto-skip is enabled
-        if not (playnext_time > 0 or self.skipoutro_aniskip_auto):
-            return
+        if not (playnext_time > 0 or (self.skipoutro_aniskip_auto and self.skipoutro_aniskip)):
+            return  # nothing to do before the end (no dialog, no outro to skip)
 
         while self.isPlaying():
             self.current_time = int(self.getTime())
             time_remaining = self.total_time - self.current_time
+            if playnext_time <= 0 and time_remaining <= _QUIET_END:
+                break  # outro not reached any more; leave the end to the playback check (see _QUIET_END)
 
             # Handle auto skip outro (only if we have aniskip data)
             if self.skipoutro_aniskip_auto and self.skipoutro_aniskip and self.current_time >= self.skipoutro_start and self.skipoutro_start > 0:

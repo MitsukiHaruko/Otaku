@@ -11,11 +11,13 @@ before played (ready_link). Close only closes the bar.
 import threading
 
 import xbmc
+import xbmcgui
 
 from resources.lib.windows.base_window import BaseWindow
 
 PLAY_NEXT = 3013
 CLOSE = 3014
+OPEN_PROPERTY = 'otaku.playnextbar.open'  # set while the bar is open: the episode list behind leaves the focus alone
 
 
 def episode_label(number, title):
@@ -40,6 +42,7 @@ class PlayNextBar(BaseWindow):
         self.getControl(3012).setLabel(self.episode_text)
         self.setFocusId(PLAY_NEXT)
         self.open = True
+        xbmcgui.Window(10000).setProperty(OPEN_PROPERTY, 'true')
         xbmc.log('Play Next bar: shown', xbmc.LOGINFO)
         threading.Thread(target=self._keep_focus, daemon=True).start()
 
@@ -58,6 +61,7 @@ class PlayNextBar(BaseWindow):
 
     def close(self):
         self.open = False
+        xbmcgui.Window(10000).clearProperty(OPEN_PROPERTY)
         super().close()
 
     def onClick(self, control_id):
