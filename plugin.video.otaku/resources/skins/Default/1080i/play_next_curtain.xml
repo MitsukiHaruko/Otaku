@@ -10,8 +10,7 @@
 		<control type="group">
 			<visible>!String.IsEmpty(Window(Home).Property(otaku.curtain)) + [Player.HasVideo | Window.IsActive(fullscreenvideo) | [Window.IsMedia + [Integer.IsEqual(Container.NumItems,0) | Container.IsUpdating]]]</visible>
 			<animation effect="fade" start="0" end="100" time="400">WindowOpen</animation>
-			<!-- the wait lets the skin's own background fade in first, so the art never disappears -->
-			<animation effect="fade" start="100" end="0" delay="450" time="350">Hidden</animation>
+			<animation effect="fade" start="100" end="0" time="300">Hidden</animation>
 			<control type="image">
 				<left>0</left>
 				<top>0</top>

@@ -16,7 +16,7 @@ import xbmcgui
 PROPERTY = 'otaku.curtain'  # set while the curtain may show; play_next_curtain.xml hides it once the menu is ready
 ART = 'otaku.curtain.art'
 LEAD = 0.7  # seconds before the end of the episode the curtain starts to fade in
-_CLOSE_AFTER_END = 3  # it hid itself long before (menu ready + 0.8 s fade); closed for good then
+_CLOSE_AFTER_END = 3  # it hid itself long before (menu ready + 0.3 s fade); closed for good then
 _GIVE_UP = 2.5  # no end that soon after it showed (paused, seeked back): the video is shown again
 
 
@@ -48,6 +48,6 @@ def _close_later(curtain, ended):
             break
     home = xbmcgui.Window(10000)
     home.clearProperty(PROPERTY)
-    monitor.waitForAbort(0.9)  # its fade out (delay and time in the XML)
+    monitor.waitForAbort(0.4)  # its fade out (time in the XML)
     home.clearProperty(ART)
     curtain.close()
