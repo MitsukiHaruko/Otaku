@@ -401,7 +401,9 @@ def migrate_torbox_autodelete():
     if os.path.exists(marker):
         return
     try:
-        control.setBool('torbox.autodelete', False)
+        # Addon.setSettingBool saves at once; the Settings object of the service is not saved reliably
+        control.ADDON.setSettingBool('torbox.autodelete', False)
+        control.setBool('torbox.autodelete', False)  # and the cached value
         open(marker, 'w').close()
         control.log('### TorBox auto delete turned off (new default)')
     except Exception as e:
