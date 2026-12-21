@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import xbmc
 
-from resources.lib.ui import control, client, database_sync, ready_link, trailer_preview
+from resources.lib.ui import control, client, database_sync, needed_addons, ready_link, trailer_preview
 
 
 def refresh_apis():
@@ -461,11 +461,16 @@ def load_settings():
 class Monitor(xbmc.Monitor):
     def __init__(self):
         super().__init__()
+        self.needs = needed_addons.snapshot()
 
     def onSettingsChanged(self):
         control.log('Setting Changed - Updating Settings Cache')
         load_settings()
         control.process_context()
+        # A setting that needs an add-on was turned on and the add-on is missing: offer to install it
+        before, self.needs = self.needs, needed_addons.snapshot()
+        for setting in needed_addons.turned_on(before, self.needs):
+            needed_addons.offer(setting)
 
 
 if __name__ == "__main__":

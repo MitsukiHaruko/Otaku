@@ -255,6 +255,21 @@
 					<default>false</default>
 					<control type="toggle"/>
 				</setting>
+				<setting id="trailer.preview.install" type="action" label="30618" help="30620" parent="trailer.preview">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.otaku/install_addon/trailer.preview)</data>
+					<dependencies>
+						<dependency type="visible">
+							<and>
+								<condition operator="is" setting="trailer.preview">true</condition>
+								<condition on="property" name="InfoBool">!System.HasAddon(plugin.video.youtube)</condition>
+							</and>
+						</dependency>
+					</dependencies>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 				<setting id="trailer.preview.delay" type="integer" label="30581" help="" parent="trailer.preview">
 					<level>0</level>
 					<default>4</default>
@@ -282,6 +297,21 @@
 					<level>0</level>
 					<default>true</default>
 					<control type="toggle"/>
+				</setting>
+				<setting id="banner.cycle.install" type="action" label="30617" help="30619" parent="banner.cycle">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.otaku/install_addon/banner.cycle)</data>
+					<dependencies>
+						<dependency type="visible">
+							<and>
+								<condition operator="is" setting="banner.cycle">true</condition>
+								<condition on="property" name="InfoBool">!System.HasAddon(plugin.video.themoviedb.helper)</condition>
+							</and>
+						</dependency>
+					</dependencies>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
 				</setting>
 				<setting id="banner.cycle.count" type="integer" label="30587" help="30588" parent="banner.cycle">
 					<level>0</level>
@@ -810,6 +840,21 @@
 					<level>0</level>
 					<default>false</default>
 					<control type="toggle"/>
+				</setting>
+				<setting id="widget.airing.install" type="action" label="30617" help="30619" parent="widget.airing.info">
+					<level>0</level>
+					<data>RunPlugin(plugin://plugin.video.otaku/install_addon/widget.airing.info)</data>
+					<dependencies>
+						<dependency type="visible">
+							<and>
+								<condition operator="is" setting="widget.airing.info">true</condition>
+								<condition on="property" name="InfoBool">!System.HasAddon(plugin.video.themoviedb.helper)</condition>
+							</and>
+						</dependency>
+					</dependencies>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
 				</setting>
 				<setting id="widgets.delay" type="integer" label="30426" help="30427">
 					<level>0</level>

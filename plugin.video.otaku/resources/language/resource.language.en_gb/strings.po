@@ -2328,3 +2328,19 @@ msgstr ""
 msgctxt "#30597"
 msgid "Off (recommended): a played torrent stays in your TorBox account, so its other episodes and a fresh link need one quick request instead of adding it again. TorBox removes downloads itself after about 30 days without use. On: removed from the account right after the link is fetched."
 msgstr ""
+
+msgctxt "#30617"
+msgid "Install TMDb Helper…"
+msgstr ""
+
+msgctxt "#30618"
+msgid "Install YouTube…"
+msgstr ""
+
+msgctxt "#30619"
+msgid "Needs the TMDb Helper add-on, which is not installed. Installs it from the Kodi add-on repository."
+msgstr ""
+
+msgctxt "#30620"
+msgid "Needs the YouTube add-on, which is not installed. Installs it from the Kodi add-on repository."
+msgstr ""

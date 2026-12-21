@@ -2146,6 +2146,13 @@ def REBUILD_DATABASE(payload, params):
     SyncDatabase().re_build_database()
 
 
+@Route('install_addon/*')
+def INSTALL_ADDON(payload, params):
+    from resources.lib.ui import needed_addons
+    if payload in needed_addons.NEEDS:
+        needed_addons.offer(payload)
+
+
 @Route('wipe_addon_data')
 def WIPE_ADDON_DATA(payload, params):
     control.clear_settings()
