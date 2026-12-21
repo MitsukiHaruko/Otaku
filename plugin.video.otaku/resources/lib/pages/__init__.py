@@ -3,15 +3,31 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
-from resources.lib.pages import (
-    nyaa, animetosho, nekobt, torrentio, debrid_cloudfiles, easynews,
-    animepahe, anikoto, animixplay, hianime, watchnixtoons2, localfiles,
-    animeworld, seadex, tsukihime, sukebei
-)
+import importlib
+
 from resources.lib.ui import control, database, source_utils
 from resources.lib.windows.get_sources_window import GetSources
 from resources.lib.windows import sort_select
 
+
+
+class _LazyModule:
+    """A provider module that is only imported when it is used: a search of some providers only (SeaDex
+    first) doesn't load the others and their libraries (BeautifulSoup alone takes about a second)."""
+    def __init__(self, name):
+        self._name = name
+        self._module = None
+
+    def __getattr__(self, attr):
+        if self._module is None:
+            self._module = importlib.import_module(f'resources.lib.pages.{self._name}')
+        return getattr(self._module, attr)
+
+
+(nyaa, animetosho, nekobt, torrentio, debrid_cloudfiles, easynews, animepahe, anikoto, animixplay, hianime,
+ watchnixtoons2, localfiles, animeworld, seadex, tsukihime, sukebei) = (_LazyModule(name) for name in (
+    'nyaa', 'animetosho', 'nekobt', 'torrentio', 'debrid_cloudfiles', 'easynews', 'animepahe', 'anikoto', 'animixplay',
+    'hianime', 'watchnixtoons2', 'localfiles', 'animeworld', 'seadex', 'tsukihime', 'sukebei'))
 
 # (python_module, database.get cache key) — provider ids = dict keys below (insertion order)
 _TORRENT_MODULES = {
@@ -207,7 +223,7 @@ class Sources(GetSources):
                     control.colorstr(self.torrents_qual_len[3] + self.hosters_qual_len[3] + self.embeds_qual_len[3]),
                     control.colorstr(self.torrents_qual_len[4] + self.hosters_qual_len[4] + self.embeds_qual_len[4])
                 ))
-            control.sleep(500)
+            control.sleep(100)  # leave as soon as the last provider is done
 
             if (
                 self.canceled

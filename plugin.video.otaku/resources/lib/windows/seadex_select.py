@@ -101,7 +101,8 @@ def play_first(mal_id, episode, media_type, action_args):
     if not enabled():
         return False
     from resources.lib import MetaBrowser
-    sources = MetaBrowser.get_sources(mal_id, episode, media_type, only=('seadex',))
+    # Without the search window (that looked like the normal search): Kodi's busy spinner shows meanwhile
+    sources = MetaBrowser.get_sources(mal_id, episode, media_type, silent=True, only=('seadex',))
     if sources is None:
         control.playList.clear()
         return True
@@ -115,6 +116,7 @@ def play(mal_id, sources, action_args):
     releases = _releases(sources)
     if not releases:
         return False
+    control.closeBusyDialog()  # left up by the silent SeaDex search
 
     source = automatic(mal_id, releases)
     if source is None:
