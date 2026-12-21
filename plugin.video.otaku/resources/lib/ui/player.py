@@ -324,14 +324,15 @@ class WatchlistPlayer(player):
                 break  # stopped between the check and the call
             xbmc.sleep(1000)
 
+        ended = time.time()
         # Cleanup
         if self._monitor:
             del self._monitor
 
         if self.episodes and _play_next_bar():
-            self._offer_next_episode()
+            self._offer_next_episode(ended)
 
-    def _offer_next_episode(self):
+    def _offer_next_episode(self, ended=None):
         """JellyCon's way: once the episode has stopped after it was watched (at its end, or stopped by the
         user past the watched percentage), offer the next one in a bar over the menu."""
         if not self.total_time or self.current_time * 100 / self.total_time < self.update_percent:
@@ -352,12 +353,15 @@ class WatchlistPlayer(player):
                 return
         if self.isPlaying():
             return  # something else is playing now
+        menu = time.time()
         from resources.lib.windows.play_next_bar import PlayNextBar
         bar = PlayNextBar('play_next_bar.xml', control.ADDON_PATH, actionArgs={
             'show_title': info.get('tvshowtitle') or '',
             'episode': next_episode,
             'episode_title': info.get('title') or '',
         })
+        if ended:
+            control.log(f'Play Next bar: menu back after {menu - ended:.1f} s, bar made after {time.time() - ended:.1f} s')
         bar.doModal()
         if bar.play_called:
             control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')

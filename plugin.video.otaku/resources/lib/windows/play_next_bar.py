@@ -40,6 +40,7 @@ class PlayNextBar(BaseWindow):
         self.getControl(3012).setLabel(self.episode_text)
         self.setFocusId(PLAY_NEXT)
         self.open = True
+        xbmc.log('Play Next bar: shown', xbmc.LOGINFO)
         threading.Thread(target=self._keep_focus, daemon=True).start()
 
     def _keep_focus(self):
