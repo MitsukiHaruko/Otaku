@@ -256,7 +256,10 @@ def watch_watchlist_changes():
             continue
         if not control.getBool('watchlist.autorefresh'):
             continue
-        if (player.isPlaying() and not trailer_preview.is_preview_playing(player)) or xbmc.getCondVisibility('System.ScreenSaverActive'):
+        # The screensaver needs a minute without input: getCondVisibility keeps Python's lock while Kodi's screen is
+        # busy, so it isn't asked when it can't be on anyway (a list loading then would wait for it)
+        if (player.isPlaying() and not trailer_preview.is_preview_playing(player)) or (
+                xbmc.getGlobalIdleTime() >= 60 and xbmc.getCondVisibility('System.ScreenSaverActive')):
             continue
         last_check = now
         idle_checks += 1

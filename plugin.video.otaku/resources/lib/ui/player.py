@@ -146,7 +146,7 @@ class WatchlistPlayer(player):
         self.ended = self.ended or time.time()
         self._offer_soon()
         close_playback_windows()
-        control.closeBusyDialog()
+        self._close_spinner()
         playList.clear()
         if self.context and self.path:
             if 10 < self.getWatchedPercent() < 90:
@@ -170,7 +170,15 @@ class WatchlistPlayer(player):
         self.ended = self.ended or time.time()
         self._offer_soon()
         close_playback_windows()
-        control.closeBusyDialog()
+        self._close_spinner()
+
+    @staticmethod
+    def _close_spinner():
+        """Not with the Play Next bar: asking whether the spinner is up (getCondVisibility) keeps Python's lock
+        while Kodi's screen is busy, and right now the screen waits for Otaku's plugin listing the menu again,
+        which needs that lock: the menu and the bar came 3 s late. Nothing is loading after an episode."""
+        if not _play_next_bar():
+            control.closeBusyDialog()
 
     def onPlayBackError(self):
         control.closeAllDialogs()
