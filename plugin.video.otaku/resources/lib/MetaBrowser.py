@@ -309,10 +309,11 @@ def _search_args(mal_id, episode, media_type):
     }
 
 
-def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False):
+def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False, only=None):
+    """Search the enabled providers, or only the ones in `only`."""
     from resources.lib import pages
     args = _search_args(mal_id, episode, media_type)
-    args.update(rescrape=rescrape, source_select=source_select, silent=silent)
+    args.update(rescrape=rescrape, source_select=source_select, silent=silent, only=only)
     return pages.getSourcesHelper(args)
 
 

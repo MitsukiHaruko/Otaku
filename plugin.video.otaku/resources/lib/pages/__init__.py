@@ -49,7 +49,10 @@ def getSourcesHelper(actionArgs):
         sources_window = Sources('get_sources_alt.xml', control.ADDON_PATH, actionArgs=actionArgs)
     else:
         sources_window = Sources('get_sources.xml', control.ADDON_PATH, actionArgs=actionArgs)
-    return sources_window.doModal()
+    sources = sources_window.doModal()
+    if actionArgs.get('only') and sources_window.canceled:
+        return None  # a search of some providers only: the caller must not go on with the others
+    return sources
 
 
 def prefetch(args):
@@ -125,6 +128,11 @@ class Sources(GetSources):
         season = args.get('season')
         part = args.get('part')
         hints = args.get('hints')
+        # Search only these providers (SeaDex first), or all enabled ones when None
+        only = args.get('only')
+
+        def wanted(provider):
+            return only is None or provider in only
 
         self.setProperty('process_started', 'true')
 
@@ -143,30 +151,30 @@ class Sources(GetSources):
         t_args = (query, mal_id, episode, status, media_type, rescrape, season, part, hints)
 
         for provider in self.torrentProviders:
-            if debrid_on and control.getBool(f'provider.{provider}'):
+            if debrid_on and wanted(provider) and control.getBool(f'provider.{provider}'):
                 self.threads.append(self._start_worker(partial(self._torrent_sources_worker, provider, *t_args)))
             else:
                 self.remainingProviders.remove(provider)
 
         for hoster in self.hosterProviders:
             spec = _HOSTER_MODULES.get(hoster)
-            if spec and spec[2]():
+            if spec and wanted(hoster) and spec[2]():
                 self.threads.append(self._start_worker(partial(self._hoster_sources_worker, hoster, *t_args)))
             else:
                 self.remainingProviders.remove(hoster)
 
-        if common_debrids:
+        if common_debrids and only is None:
             self.threads.append(self._start_worker(partial(self.user_cloud_inspection, query, mal_id, episode, season, hints)))
         else:
             self.remainingProviders.remove('Cloud Inspection')
 
-        if control.getBool('provider.localfiles'):
+        if only is None and control.getBool('provider.localfiles'):
             self.threads.append(self._start_worker(partial(self.user_local_inspection, query, mal_id, episode, season, hints)))
         else:
             self.remainingProviders.remove('Local Inspection')
 
         for pid, mod, cache_key, skip_prefix, needs_media_type in _EMBED_MODULES:
-            if control.getBool(f'provider.{pid}'):
+            if wanted(pid) and control.getBool(f'provider.{pid}'):
                 self.threads.append(self._start_worker(partial(
                     self._embed_sources_worker,
                     pid, mod, cache_key, skip_prefix, needs_media_type,

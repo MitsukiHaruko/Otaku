@@ -2,6 +2,7 @@
 ===================================================
 When the setting is on, playback goes straight to the show's SeaDex release. If SeaDex lists
 several (or only uncached ones) the user picks one, and the pick is remembered for the show.
+SeaDex is searched on its own first; the other providers are only searched when it has nothing.
 """
 
 from resources.lib.ui import control, source_utils
@@ -61,6 +62,29 @@ def _label(source):
     state = 'Cached' if source.get('cached') else 'Uncached'
     tags = ' '.join(i for i in source['info'] if i != 'SEADEX')
     return ' | '.join(filter(None, (state, source_utils.res[source['quality']], source['size'], tags, source['release_title'])))
+
+
+def enabled():
+    """SeaDex is searched only with a debrid service, like the other torrent providers."""
+    return (control.getBool('provider.seadex') and control.getBool('seadex.autoselect')
+            and any(control.enabled_debrid().values()))
+
+
+def play_first(mal_id, episode, media_type, action_args):
+    """Search SeaDex alone and play its release, before the other providers are searched.
+
+    Returns True when playback was handled (played, or cancelled by the user), False when the normal
+    search of all providers should run: no SeaDex release, the user asked for all releases, or the
+    release failed. SeaDex's answer is cached, so the full search doesn't ask it again.
+    """
+    if not enabled():
+        return False
+    from resources.lib import MetaBrowser
+    sources = MetaBrowser.get_sources(mal_id, episode, media_type, only=('seadex',))
+    if sources is None:
+        control.playList.clear()
+        return True
+    return play(mal_id, sources, action_args)
 
 
 def play(mal_id, sources, action_args):

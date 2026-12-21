@@ -1247,12 +1247,12 @@ def PLAY(payload, params):
         elif context == 1:
             resume = None
 
+    _mock_args = {"mal_id": mal_id, "episode": episode, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
+    if not (source_select or rescrape or show_all_sources) and seadex_select.play_first(mal_id, episode, 'show', _mock_args):
+        return control.exit_code()
+
     sources = MetaBrowser.get_sources(mal_id, episode, 'show', rescrape, source_select)
     if sources:
-        _mock_args = {"mal_id": mal_id, "episode": episode, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
-
-        if not (source_select or rescrape or show_all_sources) and seadex_select.play(mal_id, sources, _mock_args):
-            return control.exit_code()
 
         # SmartPlay Enabled
         if control.getBool('general.smartplay'):
@@ -1339,17 +1339,18 @@ def PLAY_MOVIE(payload, params):
         elif context == 1:
             resume = None
 
+    _mock_args = {'mal_id': mal_id, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
+    if not (source_select or rescrape or show_all_sources) and seadex_select.play_first(mal_id, 1, 'movie', _mock_args):
+        return control.exit_code()
+
     sources = MetaBrowser.get_sources(mal_id, 1, 'movie', rescrape, source_select)
     if sources:
-        _mock_args = {'mal_id': mal_id, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
         if title_search:
             # The release can hold any episode: let the user pick the file, and only track progress
             # when there is just one episode it can be
             show = database.get_show(mal_id)
             episodes = pickle.loads(show['kodi_meta']).get('episodes') if show else None
             _mock_args.update(pack_select='auto', untracked=str(episodes) != '1')
-        if not (source_select or rescrape or show_all_sources) and seadex_select.play(mal_id, sources, _mock_args):
-            return control.exit_code()
 
         if control.getInt('general.playstyle.movie') == 1 or source_select or rescrape:
             from resources.lib.windows.source_select import SourceSelect

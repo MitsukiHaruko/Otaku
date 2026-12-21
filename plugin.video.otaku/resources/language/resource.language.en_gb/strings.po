@@ -2110,7 +2110,7 @@ msgid "SeaDex: auto select release"
 msgstr ""
 
 msgctxt "#30543"
-msgid "Plays the SeaDex release directly. If SeaDex lists several, you choose one and it is remembered for the show. Shows without a SeaDex release use the normal play style. Use Source Select to see all sources or change the choice."
+msgid "Searches SeaDex first and plays its release directly, without searching the other providers. If SeaDex lists several, you choose one and it is remembered for the show. Shows without a SeaDex release are searched and played as usual. Use Source Select to see all sources or change the choice."
 msgstr ""
 
 msgctxt "#30544"
