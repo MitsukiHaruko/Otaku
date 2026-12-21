@@ -8,6 +8,10 @@ Play Next starts the next episode, usually at once because its stream link was f
 before played (ready_link). Close only closes the bar.
 """
 
+import threading
+
+import xbmc
+
 from resources.lib.windows.base_window import BaseWindow
 
 PLAY_NEXT = 3013
@@ -29,11 +33,30 @@ class PlayNextBar(BaseWindow):
         self.show_title = actionArgs.get('show_title') or ''
         self.episode_text = episode_label(actionArgs.get('episode'), actionArgs.get('episode_title'))
         self.play_called = False
+        self.open = False
 
     def onInit(self):
         self.getControl(3011).setLabel(self.show_title)
         self.getControl(3012).setLabel(self.episode_text)
         self.setFocusId(PLAY_NEXT)
+        self.open = True
+        threading.Thread(target=self._keep_focus, daemon=True).start()
+
+    def _keep_focus(self):
+        """The menu behind the bar reloads right after an episode (watched marks, widgets), which can take the
+        focus off the bar's buttons. Put it back on Play Next whenever neither button has it."""
+        monitor = xbmc.Monitor()
+        while self.open and not monitor.waitForAbort(0.2):
+            try:
+                focused = self.getFocusId()
+            except RuntimeError:
+                focused = 0
+            if self.open and focused not in (PLAY_NEXT, CLOSE):
+                self.setFocusId(PLAY_NEXT)
+
+    def close(self):
+        self.open = False
+        super().close()
 
     def onClick(self, control_id):
         if control_id == PLAY_NEXT:

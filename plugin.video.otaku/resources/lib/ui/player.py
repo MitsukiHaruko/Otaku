@@ -434,7 +434,10 @@ class WatchlistPlayer(player):
                     PlayerDialogs().display_dialog(False, 0)
                 break
 
-            xbmc.sleep(5000)  # Check every 5 seconds
+            for _ in range(5):  # check every 5 seconds, but notice the end at once (the Play Next bar waits on it)
+                if not self.isPlaying():
+                    break
+                xbmc.sleep(1000)
 
     def _should_show_dialog(self, time_remaining, playnext_time):
         """Determine if we should show a dialog - simplified"""
