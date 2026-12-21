@@ -74,6 +74,7 @@ class WatchlistPlayer(player):
         self.total_time = None
         self.ended = 0  # when Kodi said playback ended or stopped; the player isn't asked anything after that
         self._offer_thread = None
+        self.played_to_end = False  # Kodi said the episode played to its end (not stopped)
         self._offer_lock = threading.Lock()
         self._offered = False  # the bar is offered once, by Kodi's ended message or after the playback check
         self.delay_time = control.getInt('skipintro.delay')
@@ -165,6 +166,7 @@ class WatchlistPlayer(player):
                 control.jsonrpc(query)
 
     def onPlayBackEnded(self):
+        self.played_to_end = True
         self.ended = self.ended or time.time()
         self._offer_soon()
         close_playback_windows()
@@ -382,7 +384,10 @@ class WatchlistPlayer(player):
     def _offer_next_episode(self, ended=None):
         """JellyCon's way: once the episode has stopped after it was watched (at its end, or stopped by the
         user past the watched percentage), offer the next one in a bar over the menu."""
-        if not self.total_time or self.current_time * 100 / self.total_time < self.update_percent:
+        # Played to its end counts as watched: the position read last can be old (a dialog was open, the last
+        # seconds aren't read)
+        if not self.total_time or (self.current_time * 100 / self.total_time < self.update_percent
+                                   and not self.played_to_end):
             return
         next_episode = int(self.episode) + 1
         episode = database.get_episode(self.mal_id, next_episode)
