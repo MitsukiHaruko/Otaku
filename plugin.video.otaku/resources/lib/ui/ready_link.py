@@ -12,10 +12,8 @@ One link is kept per show, for the next episode, with no time limit:
   same release and without a search. With TorBox auto delete off the torrent is still in the account,
   so that is one quick request (debrid/torbox.py keeps its id and files);
 - it is removed with the show: deleted from a watchlist, set to completed, dropped or planned, removed
-  from Otaku's database, or the watch history cleared. Changes made on the watchlist's website are
-  noticed too (follow_lists): when a watchlist's activity changed, each kept show's entry is looked up,
-  and a show no list has as watching, rewatching or on hold loses its link once a second look, half an
-  hour later, says the same (a failed request looks like a missing entry on some services).
+  from Otaku's database, or the watch history cleared (all in Kodi). Changes made on a watchlist's
+  website are not followed: a kept link is a few hundred bytes and costs nothing while unused.
 """
 
 import json
@@ -25,7 +23,6 @@ import time
 from resources.lib.ui import control, release_memory
 
 _FILE = 'ready_links.json'
-_STATE = 'ready_links_lists.json'  # last seen watchlist activity, shows that looked removed once
 _OLD_FILE = 'ready_link.json'  # one link only, before links were kept per show
 _KINDS = ('torrent', 'hoster')  # cached debrid sources; others need a dialog or expire within minutes
 _LINK_LIFE = {'TorBox': 3 * 3600}  # links known to be dead after this: fetched again without checking first
@@ -65,10 +62,6 @@ def forget(mal_id):
 
 def clear():
     _save({})
-    try:
-        os.remove(_path(_STATE))
-    except OSError:
-        pass
 
 
 def status_changed(mal_id, status):
@@ -180,78 +173,3 @@ def play(mal_id, episode, action_args):
     xml_file = 'resolver_alt.xml' if control.getInt('general.dialog') in (5, 6) else 'resolver.xml'
     resolver.Resolver(xml_file, control.ADDON_PATH, actionArgs=action_args).play_ready(data['source'], link, linkinfo)
     return True
-
-
-def _load_state():
-    try:
-        with open(_path(_STATE), encoding='utf-8') as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        state = {}
-    return {'activity': state.get('activity') or {}, 'pending': state.get('pending') or []}
-
-
-def _list_verdict(flavors, mal_id):
-    """'keep' when a list has the show as watching, rewatching or on hold, 'gone' when none does, None on errors."""
-    for flavor in flavors:
-        try:
-            entry = flavor.get_watchlist_anime_entry(mal_id) or {}
-        except Exception:
-            return None
-        if str(entry.get('status') or '').lower() in _KEEP_STATUSES:
-            return 'keep'
-    return 'gone'
-
-
-def follow_lists():
-    """Remove the links of shows taken off the watchlists elsewhere (website, other app)."""
-    links = _load()
-    if not links or not control.getBool('watchlist.update.enabled'):
-        return
-    from resources.lib.WatchlistFlavor import WatchlistFlavor
-    flavors = WatchlistFlavor.get_enabled_watchlists()
-    if not flavors:
-        return
-    state = _load_state()
-    changed = False
-    for flavor in flavors:
-        try:
-            activity = flavor.get_last_activity_timestamp()
-        except Exception:
-            activity = None
-        if not activity:
-            return  # not reachable now (or no way to tell): nothing is removed
-        if state['activity'].get(flavor.flavor_name) != str(activity):
-            state['activity'][flavor.flavor_name] = str(activity)
-            changed = True
-    pending = [m for m in state['pending'] if m in links]
-    check = list(links) if changed else pending
-    state['pending'] = []
-    for mal_id in check:
-        verdict = _list_verdict(flavors, mal_id)
-        if verdict == 'gone' and mal_id in pending:
-            forget(mal_id)
-            control.log(f'Ready link: {mal_id} is no longer on a watchlist, link removed')
-        elif verdict == 'gone' or (verdict is None and mal_id in pending):
-            state['pending'].append(mal_id)
-    try:
-        with open(_path(_STATE), 'w', encoding='utf-8') as f:
-            json.dump(state, f)
-    except OSError:
-        pass
-
-
-def follow_lists_loop():
-    """Service loop: follows the watchlists every half hour while nothing plays, until Kodi ends."""
-    import xbmc
-    monitor = xbmc.Monitor()
-    player = xbmc.Player()
-    wait = 120  # first check a while after Kodi started
-    while not monitor.waitForAbort(wait):
-        wait = 1800
-        if player.isPlaying():
-            continue
-        try:
-            follow_lists()
-        except Exception as e:
-            control.log(f'Ready link: watchlist check failed: {e}', 'warning')
