@@ -10,6 +10,7 @@ PlayerDialogs    - Skip intro / skip outro / playing-next dialog display
 Monitor          - Playback error detection with grace period
 """
 
+import threading
 import time
 import xbmc
 import xbmcgui
@@ -69,6 +70,9 @@ class WatchlistPlayer(player):
 
         self.total_time = None
         self.ended = 0  # when Kodi said playback ended or stopped; the player isn't asked anything after that
+        self._offer_thread = None
+        self._offer_lock = threading.Lock()
+        self._offered = False  # the bar is offered once, by Kodi's ended message or after the playback check
         self.delay_time = control.getInt('skipintro.delay')
         self.skipintro_aniskip_enable = control.getBool('skipintro.aniskip.enable')
         self.skipintro_aniskip_auto = control.getBool('skipintro.aniskip.auto')
@@ -136,6 +140,7 @@ class WatchlistPlayer(player):
 
     def onPlayBackStopped(self):
         self.ended = self.ended or time.time()
+        self._offer_soon()
         close_playback_windows()
         control.closeBusyDialog()
         playList.clear()
@@ -158,6 +163,7 @@ class WatchlistPlayer(player):
 
     def onPlayBackEnded(self):
         self.ended = self.ended or time.time()
+        self._offer_soon()
         close_playback_windows()
         control.closeBusyDialog()
 
@@ -336,8 +342,24 @@ class WatchlistPlayer(player):
         if self._monitor:
             del self._monitor
 
-        if self.episodes and _play_next_bar():
+        with self._offer_lock:
+            offered, self._offered = self._offered, True
+        if self._offer_thread:
+            self._offer_thread.join()  # the bar was offered as soon as Kodi said the episode ended
+        elif not offered and self.episodes and _play_next_bar():
             self._offer_next_episode(ended)
+
+    def _offer_soon(self):
+        """Offer the bar right when Kodi says the episode ended: the playback check can be stuck for seconds in
+        a player call while Kodi closes the stream."""
+        if not self.total_time or not getattr(self, 'episodes', None) or not _play_next_bar():
+            return
+        with self._offer_lock:
+            if self._offered:
+                return
+            self._offered = True
+            self._offer_thread = threading.Thread(target=self._offer_next_episode, args=(self.ended,), daemon=True)
+            self._offer_thread.start()
 
     def _still_playing(self):
         started = time.time()
@@ -375,9 +397,8 @@ class WatchlistPlayer(player):
             'episode_title': info.get('title') or '',
         })
         if ended:
-            told = f'{ended - self.ended:.1f} s after Kodi said it ended, ' if self.ended else ''
-            control.log(f'Play Next bar: playback check left {told}menu back {menu - ended:.1f} s and bar made '
-                        f'{time.time() - ended:.1f} s after that', 'info')
+            control.log(f'Play Next bar: menu back {menu - ended:.1f} s and bar made {time.time() - ended:.1f} s '
+                        f'after Kodi said the episode ended', 'info')
         bar.doModal()
         if bar.play_called:
             control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')
