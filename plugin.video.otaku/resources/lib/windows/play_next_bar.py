@@ -48,8 +48,9 @@ class PlayNextBar(BaseWindow):
         focus off the bar's buttons. Put it back on Play Next whenever neither button has it."""
         monitor = xbmc.Monitor()
         while self.open and not monitor.waitForAbort(0.2):
-            # Kodi's own answer: getFocusId() keeps naming the button after the menu took the focus away
-            if self.open and not xbmc.getCondVisibility(f'Control.HasFocus({PLAY_NEXT}) | Control.HasFocus({CLOSE})'):
+            # getFocusId() and Control.HasFocus keep naming the button after the menu took the focus away;
+            # System.CurrentControlId is empty then
+            if self.open and xbmc.getInfoLabel('System.CurrentControlId') not in (str(PLAY_NEXT), str(CLOSE)):
                 try:
                     self.setFocusId(PLAY_NEXT)
                 except RuntimeError:
