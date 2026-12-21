@@ -2324,3 +2324,7 @@ msgstr ""
 msgctxt "#30596"
 msgid "Bar after the episode (JellyCon)"
 msgstr ""
+
+msgctxt "#30597"
+msgid "Off (recommended): a played torrent stays in your TorBox account, so its other episodes and a fresh link need one quick request instead of adding it again. TorBox removes downloads itself after about 30 days without use. On: removed from the account right after the link is fetched."
+msgstr ""

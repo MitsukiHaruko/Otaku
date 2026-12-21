@@ -2206,9 +2206,9 @@
 						<dependency type="visible" setting="torbox.enabled">true</dependency>
 					</dependencies>
 				</setting> -->
-				<setting id="torbox.autodelete" type="boolean" label="30381" help="">
+				<setting id="torbox.autodelete" type="boolean" label="30381" help="30597">
 					<level>0</level>
-					<default>true</default>
+					<default>false</default>
 					<control type="toggle"/>
 					<dependencies>
 						<dependency type="visible" setting="torbox.enabled">true</dependency>

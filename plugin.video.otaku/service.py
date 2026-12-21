@@ -395,6 +395,19 @@ def migrate_release_title_filters():
         control.log(f'Failed to migrate release title filters: {e}', 'warning')
 
 
+def migrate_torbox_autodelete():
+    """Once: TorBox auto delete off, now the default (kept torrents make the next episode start faster)."""
+    marker = os.path.join(control.dataPath, 'torbox_autodelete_off.done')
+    if os.path.exists(marker):
+        return
+    try:
+        control.setBool('torbox.autodelete', False)
+        open(marker, 'w').close()
+        control.log('### TorBox auto delete turned off (new default)')
+    except Exception as e:
+        control.log(f'Failed to turn off TorBox auto delete: {e}', 'warning')
+
+
 def load_settings():
     """Load settings into Kodi window properties by parsing settings.xml."""
     import xml.etree.ElementTree as ET
@@ -453,6 +466,7 @@ class Monitor(xbmc.Monitor):
 if __name__ == "__main__":
     control.log('##################  RUNNING MAINTENANCE  ######################')
     migrate_release_title_filters()
+    migrate_torbox_autodelete()
     if control.getBool('general.kodi.cache'):
         load_settings()
     control.process_context()
@@ -486,8 +500,8 @@ if __name__ == "__main__":
     # Prefetch airing calendar in background thread (non-blocking)
     threading.Thread(target=prefetch_calendar, args=(control.getBool('general.kodi.cache'),), daemon=True).start()
     control.log('##################  MAINTENANCE COMPLETE ######################')
-    # Keeps the next-episode links fresh (one small request per kept link every two hours)
-    ready = threading.Thread(target=ready_link.keep_fresh, daemon=True)
+    # Removes next-episode links of shows taken off the watchlists elsewhere (one small request per list)
+    ready = threading.Thread(target=ready_link.follow_lists_loop, daemon=True)
     ready.start()
     if control.getBool('general.kodi.cache'):
         threading.Thread(target=watch_watchlist_changes, daemon=True).start()

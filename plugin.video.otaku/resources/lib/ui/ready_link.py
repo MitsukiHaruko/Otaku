@@ -8,9 +8,9 @@ so the next episode starts at once: no source search and no resolving when it is
 One link is kept per show, for the next episode, with no time limit:
 - it is used once, only for that episode, only while the same settings still pick that release;
 - playing that episode replaces it with the link of the episode after (fetched during playback);
-- debrid links expire, so the service checks the kept links now and then (one small HEAD request each)
-  and fetches a new link for the same release when one stopped answering (keep_fresh). A link that
-  expired since is fetched again when played, which costs a few seconds but no search;
+- debrid links expire (TorBox: after 3 hours). An expired link is fetched again when played, for the
+  same release and without a search. With TorBox auto delete off the torrent is still in the account,
+  so that is one quick request (debrid/torbox.py keeps its id and files);
 - it is removed with the show: deleted from a watchlist, set to completed, dropped or planned, removed
   from Otaku's database, or the watch history cleared. Changes made on the watchlist's website are
   noticed too (follow_lists): when a watchlist's activity changed, each kept show's entry is looked up,
@@ -28,7 +28,7 @@ _FILE = 'ready_links.json'
 _STATE = 'ready_links_lists.json'  # last seen watchlist activity, shows that looked removed once
 _OLD_FILE = 'ready_link.json'  # one link only, before links were kept per show
 _KINDS = ('torrent', 'hoster')  # cached debrid sources; others need a dialog or expire within minutes
-_CHECK_EVERY = 2 * 3600  # how often the service checks that a kept link still answers
+_LINK_LIFE = {'TorBox': 3 * 3600}  # links known to be dead after this: fetched again without checking first
 _KEEP_STATUSES = {'watching', 'current', 'repeating', 'rewatching', 'on_hold', 'paused', 'hold'}
 
 
@@ -154,7 +154,7 @@ def prepare(mal_id, episode, args):
     now = time.time()
     links = _load()
     links[str(mal_id)] = {'mal_id': str(mal_id), 'episode': int(episode), 'how': how, 'source': source, 'link': link,
-                          'chapters': linkinfo.get('chapters') or [], 'time': now, 'checked': now}
+                          'chapters': linkinfo.get('chapters') or [], 'time': now}
     _save(links)
     control.log(f"Ready link: episode {episode} of {mal_id} is ready ({source['release_title']})")
     return count
@@ -165,7 +165,9 @@ def play(mal_id, episode, action_args):
     data = _take(mal_id, episode)
     if not data or not _still_picked(data):
         return False
-    link, linkinfo = data['link'], _answers(data['link'])
+    life = _LINK_LIFE.get(data['source'].get('debrid_provider'))
+    expired = life and time.time() - data.get('time', 0) > life
+    link, linkinfo = data['link'], None if expired else _answers(data['link'])
     if not linkinfo:
         # expired: a new link for the same release, still no search
         control.log('Ready link: expired, fetching a new link for the same release')
@@ -178,26 +180,6 @@ def play(mal_id, episode, action_args):
     xml_file = 'resolver_alt.xml' if control.getInt('general.dialog') in (5, 6) else 'resolver.xml'
     resolver.Resolver(xml_file, control.ADDON_PATH, actionArgs=action_args).play_ready(data['source'], link, linkinfo)
     return True
-
-
-def refresh(now=None):
-    """Check the kept links that were not checked for a while, and fetch a new link where one expired."""
-    now = now or time.time()
-    for mal_id, data in list(_load().items()):
-        if now - data.get('checked', data.get('time', 0)) < _CHECK_EVERY:
-            continue
-        link = data['link'] if _answers(data['link']) else _fetch(data['source'])[0]
-        links = _load()
-        kept = links.get(mal_id)
-        if not kept or kept.get('episode') != data['episode'] or kept.get('link') != data['link']:
-            continue  # played or replaced meanwhile
-        if link:
-            if link != data['link']:
-                control.log(f"Ready link: new link for episode {data['episode']} of {mal_id}")
-            kept.update(link=link, checked=now)
-        else:
-            kept['checked'] = now  # not available now: tried again later, and when played
-        _save(links)
 
 
 def _load_state():
@@ -259,8 +241,8 @@ def follow_lists():
         pass
 
 
-def keep_fresh():
-    """Service loop: runs refresh every half hour while nothing plays, until Kodi ends."""
+def follow_lists_loop():
+    """Service loop: follows the watchlists every half hour while nothing plays, until Kodi ends."""
     import xbmc
     monitor = xbmc.Monitor()
     player = xbmc.Player()
@@ -271,6 +253,5 @@ def keep_fresh():
             continue
         try:
             follow_lists()
-            refresh()
         except Exception as e:
-            control.log(f'Ready link: check failed: {e}', 'warning')
+            control.log(f'Ready link: watchlist check failed: {e}', 'warning')
