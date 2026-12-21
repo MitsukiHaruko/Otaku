@@ -17,6 +17,7 @@ from resources.lib.windows.base_window import BaseWindow
 
 PLAY_NEXT = 3013
 CLOSE = 3014
+_SPINNER = 'Window.IsActive(busydialog) | Window.IsActive(busydialognocancel)'
 OPEN_PROPERTY = 'otaku.playnextbar.open'  # set while the bar is open: the episode list behind leaves the focus alone
 
 
@@ -47,15 +48,19 @@ class PlayNextBar(BaseWindow):
         threading.Thread(target=self._keep_focus, daemon=True).start()
 
     def _keep_focus(self):
-        """The menu behind the bar reloads right after an episode (watched marks, widgets), which can take the
-        focus off the bar's buttons. Put it back on Play Next whenever neither button has it."""
+        """The menu behind the bar reloads right after an episode (watched marks, widgets); when Kodi's loading
+        spinner closes, the focus doesn't come back to the bar. Put it back on the button it was on, fast
+        enough not to be seen (a check is one info label)."""
         monitor = xbmc.Monitor()
-        while self.open and not monitor.waitForAbort(0.2):
-            # getFocusId() and Control.HasFocus keep naming the button after the menu took the focus away;
-            # System.CurrentControlId is empty then
-            if self.open and xbmc.getInfoLabel('System.CurrentControlId') not in (str(PLAY_NEXT), str(CLOSE)):
+        last = PLAY_NEXT
+        while self.open and not monitor.waitForAbort(0.05):
+            # getFocusId() and Control.HasFocus keep naming the button after the focus went; this is empty then
+            focused = xbmc.getInfoLabel('System.CurrentControlId')
+            if focused in (str(PLAY_NEXT), str(CLOSE)):
+                last = int(focused)
+            elif self.open and not xbmc.getCondVisibility(_SPINNER):
                 try:
-                    self.setFocusId(PLAY_NEXT)
+                    self.setFocusId(last)
                 except RuntimeError:
                     pass
 
