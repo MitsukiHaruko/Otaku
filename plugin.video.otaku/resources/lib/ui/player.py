@@ -22,6 +22,7 @@ from resources.lib.ui import control, database, source_utils
 from resources.lib.endpoints import aniskip, anime_skip
 from resources.lib import indexers
 from resources.lib.windows.base_window import close_playback_windows
+from resources.lib.windows import play_next_curtain
 
 
 _QUIET_END = 3  # seconds before the end in which the player's position isn't asked any more
@@ -343,11 +344,14 @@ class WatchlistPlayer(player):
         # The position isn't asked in the last seconds: while Kodi closes the stream at the end, getTime() can
         # block for seconds, and Kodi's ended message only arrives once Otaku is back in xbmc.sleep.
         quiet_since = 0
+        position, read_at = float(self.current_time), time.time()  # exact position, for the curtain
+        curtain = not (self.episodes and self.total_time and _play_next_bar())  # True: none wanted / shown
         while not self.ended and self._still_playing():
             left = self.total_time - self.current_time if self.total_time else _QUIET_END + 1
             if left > _QUIET_END or (quiet_since and time.time() - quiet_since > 8):  # 8 s: paused or seeked back
                 try:
-                    self.current_time = int(self.getTime())
+                    position, read_at = self.getTime(), time.time()
+                    self.current_time = int(position)
                 except RuntimeError:
                     break  # stopped between the check and the call
                 quiet_since = 0
@@ -356,6 +360,10 @@ class WatchlistPlayer(player):
             for _ in range(4):
                 if self.ended:
                     break
+                if not curtain and quiet_since and time.time() >= read_at + self.total_time - position - play_next_curtain.LEAD:
+                    curtain = self._show_curtain()
+                    if not curtain:
+                        position, read_at = float(self.current_time), time.time()  # seeked: try again later
                 xbmc.sleep(250)  # Kodi's messages (onPlayBackEnded) are handled while sleeping
 
         ended = time.time()
@@ -381,6 +389,23 @@ class WatchlistPlayer(player):
             self._offered = True
             self._offer_thread = threading.Thread(target=self._offer_next_episode, args=(self.ended,), daemon=True)
             self._offer_thread.start()
+
+    def _show_curtain(self):
+        """Just before the end (the stream isn't closing yet, so asking the player is quick): check the position is
+        really there, then fade in the curtain over the change back to the menu. False: not now (seeked back);
+        True: shown, or not wanted (paused)."""
+        try:
+            position = self.getTime()
+        except RuntimeError:
+            return True
+        if self.total_time - position > play_next_curtain.LEAD + 0.5:
+            self.current_time = int(position)
+            return False
+        if xbmc.getCondVisibility('Player.Paused'):
+            return True
+        art = xbmc.getInfoLabel('Player.Art(fanart)') or xbmc.getInfoLabel('Player.Art(tvshow.fanart)')
+        play_next_curtain.show(control.ADDON_PATH, art, lambda: self.ended)
+        return True
 
     def _still_playing(self):
         started = time.time()
