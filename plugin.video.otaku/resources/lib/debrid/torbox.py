@@ -26,6 +26,18 @@ def _kept_load():
         if isinstance(kept, dict) else {}
 
 
+def trim_kept():
+    """Drop torrents unused for 30 days from the list (TorBox has removed them by then)."""
+    kept = _kept_load()
+    try:
+        with open(_kept_path(), encoding='utf-8') as f:
+            stored = len(json.load(f))
+    except (OSError, ValueError, TypeError):
+        return
+    if stored != len(kept):
+        _kept_save(kept)
+
+
 def _kept_save(kept):
     try:
         with open(_kept_path(), 'w', encoding='utf-8') as f:
