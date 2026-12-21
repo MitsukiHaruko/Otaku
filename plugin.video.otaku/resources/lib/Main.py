@@ -1751,7 +1751,6 @@ def DELETE_ANIME_DATABASE(payload, params):
     database.remove_from_database('show_data', mal_id)
     database.remove_from_database('shows_meta', mal_id)
     release_memory.forget(mal_id)
-    seadex_select.forget(mal_id)
     ready_link.forget(mal_id)
     control.notify(control.ADDON_NAME, 'Removed from database')
     control.exit_code()

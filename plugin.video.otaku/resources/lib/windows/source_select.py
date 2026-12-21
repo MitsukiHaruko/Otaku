@@ -5,7 +5,6 @@ from resources.lib.ui import control, database
 from resources.lib.windows.base_window import BaseWindow
 from resources.lib.windows.download_manager import Manager
 from resources.lib.windows.resolver import Resolver
-from resources.lib.windows import seadex_select
 from resources.lib import MetaBrowser
 
 
@@ -184,9 +183,6 @@ class SourceSelect(BaseWindow):
         if self.rescrape:
             selected_source = self.displayed_sources[self.position]
             selected_source['name'] = selected_source['release_title']
-        if sources[0].get('provider') == 'seadex':
-            # Picked from the full list: auto select uses this release for the show from now on
-            seadex_select.remember(self.actionArgs.get('mal_id'), sources[0])
         self.actionArgs['close'] = self.close
         if control.getInt('general.dialog') in (5, 6):
             self.stream_link = Resolver('resolver_alt.xml', control.ADDON_PATH, actionArgs=self.actionArgs, source_select=True).doModal(sources, {}, pack_select)

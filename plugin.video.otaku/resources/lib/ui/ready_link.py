@@ -74,7 +74,8 @@ def _still_picked(data):
     from resources.lib.windows import seadex_select
     source = data['source']
     if data['how'] == 'seadex':
-        return seadex_select.enabled() and seadex_select.automatic(data['mal_id'], [source]) is source
+        return (seadex_select.enabled() and not seadex_select.steps_aside(data['mal_id'], data['episode'], [source])
+                and seadex_select.automatic(data['mal_id'], data['episode'], [source]) is source)
     return control.getBool('general.smartplay') and release_memory.find(data['mal_id'], data['episode'], [source]) is source
 
 
@@ -83,11 +84,12 @@ def _pick(mal_id, episode, args):
     from resources.lib import pages
     from resources.lib.windows import seadex_select
     found = []
-    if seadex_select.enabled():
+    if seadex_select.enabled() and not seadex_select.other_release(mal_id):
         # SeaDex first, as when playing: the other providers only matter when it has nothing
         count = pages.prefetch(args, only=('seadex',), found=found)
-        if releases := seadex_select.releases(found):
-            return count, seadex_select.automatic(mal_id, releases), 'seadex'
+        releases = seadex_select.releases(found)
+        if releases and not seadex_select.steps_aside(mal_id, episode, releases):
+            return count, seadex_select.automatic(mal_id, episode, releases), 'seadex'
         found = []
         count += pages.prefetch(args, found=found)
     else:

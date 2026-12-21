@@ -11,6 +11,7 @@ from resources.lib.ui import store
 
 _FILE = 'releases.json'
 _OLD_SETTING = 'smartplay.releases'
+_OLD_SEADEX_FILE = 'seadex_choices.json'
 _MAX_SHOWS = 200
 
 _CHECKSUM = re.compile(r'[\[(][0-9A-Fa-f]{8}[\])]')
@@ -20,6 +21,11 @@ _GROUP_START = re.compile(r'^\s*[\[【]([^\]】]+)[\]】]')
 _GROUP_END = re.compile(r'-([A-Za-z0-9_]{2,}(?:-(?:raws|subs))?)$', re.I)
 _TRAILING_NOTES = re.compile(r'(?:\s*[\[(][^\[\]()]*[\])])+$')
 _NOT_A_GROUP = {'dl', 'rip', 'ray', 'audio', 'sub', 'subs', 'dub', 'multi', 'hd'}
+_BATCH = re.compile(r'\b(?:batch|complete)\b', re.I)
+_RANGE = re.compile(r'\d+(?:-|\s*~\s*|\s+to\s+)E?\d+', re.I)  # 01-12, 01 ~ 12, 1 to 12, E01-E12
+# Numbers in a title that are no episode number: resolution, bit depth, codec, audio channels, year, season, part
+_NOT_EPISODE = re.compile(r'\d{3,4}[pi]\b|\d+-?bits?\b|[hx]\.?26[45]|\b\d\.\d\b|\d+ch\b|\b(?:19|20)\d\d\b'
+                          r'|\bS\d+(?=E\d)|\b(?:S|Season\s*)\d+\b|\b\d+(?:st|nd|rd|th)\s+Season\b|\b(?:Part|Cour)\s*\d+\b', re.I)
 
 
 def _load():
@@ -43,8 +49,30 @@ def remember(mal_id, episode, source):
         'embed': _embed_key(source),
         'title': str(source['release_title']),
         'quality': source.get('quality'),
+        'provider': source.get('provider'),
+        'single': 'BATCH' not in source.get('info', ()) and _single(str(source['release_title']), episode),
     }
     _save(dict(list(shows.items())[-_MAX_SHOWS:]))
+
+
+def take_over_seadex_picks():
+    """Once: SeaDex picks were kept in a file of their own (seadex_choices.json); they are releases
+    like any other, so they go into this memory. A show's own release stays where it already has one."""
+    if not store.exists(_OLD_SEADEX_FILE):
+        return
+    shows = _load()
+    for choice in store.load(_OLD_SEADEX_FILE, []):
+        if not (isinstance(choice, list) and len(choice) == 3):
+            continue
+        mal_id, info_hash, title = map(str, choice)
+        entry = shows.get(mal_id)
+        if entry is None:
+            shows[mal_id] = {'episode': 1, 'hash': info_hash.lower(), 'embed': '', 'title': title,
+                             'quality': None, 'provider': 'seadex', 'single': False}
+        elif entry.get('hash') == info_hash.lower() or entry.get('title') == title:
+            entry['provider'] = 'seadex'
+    _save(dict(list(shows.items())[-_MAX_SHOWS:]))
+    store.remove(_OLD_SEADEX_FILE)
 
 
 def forget(mal_id):
@@ -87,6 +115,12 @@ def _same_title(picked, title, step):
     return all(m == step for m in moved)
 
 
+def _other_episode_of(picked, title, step):
+    """True if the title is the picked one with its numbers moved, but not by *step*: another episode."""
+    old, new = _parts(picked), _parts(title)
+    return len(old) == len(new) and old[::2] == new[::2] and not _same_title(picked, title, step)
+
+
 def _group(title):
     title = _EXTENSION.sub('', title.strip())
     if found := _GROUP_START.match(title):
@@ -94,6 +128,26 @@ def _group(title):
     found = _GROUP_END.search(_TRAILING_NOTES.sub('', title))
     group = found[1].lower() if found else ''
     return '' if group in _NOT_A_GROUP or group.isdigit() else group
+
+
+def _single(title, episode):
+    """True when the title names one episode, this one: not a batch, not a range of episodes."""
+    title = _NOT_EPISODE.sub(' ', _CHECKSUM.sub('', title))
+    if _BATCH.search(title) or _RANGE.search(title):
+        return False
+    return any(int(number) == int(episode) for number in re.findall(r'\d+', title))
+
+
+def _old_episode(picked, source, episode):
+    """True for the very file that was picked for another episode, or another file of that episode.
+
+    A search for an episode can also list the torrents of the episodes next to it. Playing the
+    picked release again would then play the episode before (Otaku issue #237).
+    """
+    if picked['hash'] and _torrent_hash(source) == picked['hash']:
+        return True
+    title = str(source['release_title'])
+    return _single(title, picked['episode']) and not _single(title, episode)
 
 
 def _likeness(picked, title):
@@ -111,6 +165,12 @@ def find(mal_id, episode, sources):
 
     files = [s for s in sources if not _embed_key(s)]
     step = int(episode) - picked['episode']
+    single = picked.get('single')
+    if single is None:  # remembered before this was stored
+        single = _single(picked['title'], picked['episode'])
+    if single and step:
+        # The pick was one episode's file: it can't be the release of this episode
+        files = [s for s in files if not _old_episode(picked, s, episode)]
     ready = [s for s in files if not _uncached(s)]
     for candidates in (ready, [s for s in files if _uncached(s)]):
         # A batch is the same torrent for every episode, single episodes have the same title pattern
@@ -122,7 +182,8 @@ def find(mal_id, episode, sources):
                 return source
         # Titles with the episode's name in them, or a batch instead of single episodes
         if group := _group(picked['title']) if candidates is ready else '':
-            same_group = [s for s in candidates if _group(str(s['release_title'])) == group and s.get('quality') == picked['quality']]
+            same_group = [s for s in candidates if _group(str(s['release_title'])) == group and s.get('quality') == picked['quality']
+                          and not _other_episode_of(picked['title'], str(s['release_title']), step)]
             if same_group:
                 return max(same_group, key=lambda s: _likeness(picked['title'], str(s['release_title'])))
     return None

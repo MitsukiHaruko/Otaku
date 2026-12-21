@@ -413,6 +413,14 @@ def migrate_torbox_autodelete():
         control.log(f'Failed to turn off TorBox auto delete: {e}', 'warning')
 
 
+def migrate_seadex_picks():
+    try:
+        from resources.lib.ui import release_memory
+        release_memory.take_over_seadex_picks()
+    except Exception as e:
+        control.log(f'Failed to take over the SeaDex picks: {e}', 'warning')
+
+
 def load_settings():
     """Load settings into Kodi window properties by parsing settings.xml."""
     import xml.etree.ElementTree as ET
@@ -477,6 +485,7 @@ if __name__ == "__main__":
     control.log('##################  RUNNING MAINTENANCE  ######################')
     migrate_release_title_filters()
     migrate_torbox_autodelete()
+    migrate_seadex_picks()
     if control.getBool('general.kodi.cache'):
         load_settings()
     control.process_context()
