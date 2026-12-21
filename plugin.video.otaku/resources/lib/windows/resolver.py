@@ -41,8 +41,9 @@ RESOLVERS = {
 }
 
 
-def resolve_source(api, source, pack_select=False):
+def resolve_source(api, source, pack_select=False, user_picked=False):
     """Stream link of a cached torrent, cloud or hoster source from its debrid service, None on failure."""
+    source_utils.user_picked = user_picked
     try:
         api = api()
         hash_ = source['hash']
@@ -67,6 +68,8 @@ def resolve_source(api, source, pack_select=False):
     except Exception as e:
         control.log(f"Error resolving source with {source.get('debrid_provider', 'Unknown')}: {str(e)}", 'error')
         return None
+    finally:
+        source_utils.user_picked = False
 
 
 class Resolver(BaseWindow):
@@ -330,7 +333,7 @@ class Resolver(BaseWindow):
             }
 
     def resolve_source(self, api, source):
-        return resolve_source(api, source, self.pack_select)
+        return resolve_source(api, source, self.pack_select, self.source_select)
 
     def play_ready(self, source, link, linkinfo):
         """Play a link that was fetched ahead of time (ready_link), without searching or resolving."""
