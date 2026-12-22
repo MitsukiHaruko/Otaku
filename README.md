@@ -55,3 +55,7 @@ Left/Right switch tabs; Down enters a row (videos, cast, titles), Up goes back t
 - mockups/home-S1_showcase.jpg: a title in the cycle, the banner full screen
 - mockups/home-S2_showcase_trailer.jpg: the trailer plays, only the logo stays
 - mockups/home-S3_showcase_keys.jpg: what the buttons do, shown after any key press
+
+### Home screen: section switcher (Back on the wall)
+- mockups/home-W1_switcher.jpg: sections, focus on Movies
+- mockups/home-W2_switcher_settings.jpg: focus on Settings (search, settings and power live here)
