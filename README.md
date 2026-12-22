@@ -28,3 +28,11 @@ B Cinematic:
 C Split list:
 
 ![C](mockups/title-C_split.jpg)
+
+C1 Split list with a menu (Resume, Trailer, Source Select, More Like This):
+
+![C1](mockups/title-C1_menu.jpg)
+
+C2 Split list with tabs (Episodes, Trailer, Cast & Crew, More Like This, Options):
+
+![C2](mockups/title-C2_tabs.jpg)
