@@ -9,3 +9,7 @@ SeaDex release window:
 ![best](seadex-list-v2-best.png)
 ![tags](seadex-list-v2-tags.png)
 ![show all](seadex-list-v2-showall.png)
+
+Watchlist calendar:
+
+![calendar](calendar.png)
