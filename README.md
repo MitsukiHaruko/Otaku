@@ -14,3 +14,17 @@ SeaDex release window:
 Watchlist calendar:
 
 ![calendar](calendar.png)
+
+## Title page mockups (real Otaku data, not a working skin yet)
+
+A Classic:
+
+![A](mockups/title-A_classic.jpg)
+
+B Cinematic:
+
+![B](mockups/title-B_cinematic.jpg)
+
+C Split list:
+
+![C](mockups/title-C_split.jpg)
