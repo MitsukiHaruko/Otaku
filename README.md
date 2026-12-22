@@ -50,3 +50,8 @@ Left/Right switch tabs; Down enters a row (videos, cast, titles), Up goes back t
 - mockups/home-H1a_banner.jpg, home-H1b_wall.jpg: banner on top, wall below; the banner follows the focus
 - mockups/home-H2_live_tile.jpg: full wall, the focused cover opens into a tile that plays the trailer
 - mockups/home-H3_cinema_wall.jpg: the trailer fills the screen, the wall floats over it with a fixed focus
+
+### Home screen: Showcase view (Play/Pause on the wall switches to it)
+- mockups/home-S1_showcase.jpg: a title in the cycle, the banner full screen
+- mockups/home-S2_showcase_trailer.jpg: the trailer plays, only the logo stays
+- mockups/home-S3_showcase_keys.jpg: what the buttons do, shown after any key press
