@@ -184,7 +184,8 @@ class Sources(BrowserBase):
         if not anilist_id:
             control.log(f'SeaDex: No AniList ID for MAL {mal_id}')
             return empty
-        torrents = database.get(self._fetch_torrents, 24, anilist_id)
+        # The key names the format: answers cached before the notes and tags were stored are not reused
+        torrents = database.get(self._fetch_torrents, 24, anilist_id, key='notes')
         if not torrents:
             control.log(f'SeaDex: 0 torrents for AniList {anilist_id}')
             return empty
