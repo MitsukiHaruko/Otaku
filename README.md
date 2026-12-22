@@ -45,3 +45,8 @@ Left/Right switch tabs; Down enters a row (videos, cast, titles), Up goes back t
 - mockups/title-C2-3b_cast_entered.jpg (focus in the cast row)
 - mockups/title-C2-4_more_like_this.jpg
 - mockups/title-C2-5_options.jpg
+
+### Home screen: cover wall plus banner and trailer
+- mockups/home-H1a_banner.jpg, home-H1b_wall.jpg: banner on top, wall below; the banner follows the focus
+- mockups/home-H2_live_tile.jpg: full wall, the focused cover opens into a tile that plays the trailer
+- mockups/home-H3_cinema_wall.jpg: the trailer fills the screen, the wall floats over it with a fixed focus
