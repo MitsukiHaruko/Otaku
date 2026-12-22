@@ -67,6 +67,9 @@ class SeaDexList(BaseWindow):
         self.picked = -1
         notes = next((s['seadex']['notes'] for s in self.releases if (s.get('seadex') or {}).get('notes')), '')
         self.setProperty('seadex.notes', notes or control.lang(30622))
+        # Texts set here, not as $ADDON[...] in the XML: that names the add-on ID, which differs for Otaku's testing version
+        self.setProperty('seadex.heading', control.lang(30544))
+        self.setProperty('seadex.notes_title', control.lang(30621))
 
     def onInit(self):
         items = [_item(s) for s in self.releases]

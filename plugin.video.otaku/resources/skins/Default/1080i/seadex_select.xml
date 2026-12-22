@@ -31,7 +31,7 @@
                 <height>60</height>
                 <font>font30_title</font>
                 <textcolor>FFFFFFFF</textcolor>
-                <label>$ADDON[plugin.video.otaku 30544]</label>
+                <label>$INFO[Window().Property(seadex.heading)]</label>
             </control>
             <control type="label">
                 <left>50</left>
@@ -499,7 +499,7 @@
                 <height>44</height>
                 <font>font14</font>
                 <textcolor>FF00BFFF</textcolor>
-                <label>$ADDON[plugin.video.otaku 30621]</label>
+                <label>$INFO[Window().Property(seadex.notes_title)]</label>
             </control>
             <control type="textbox">
                 <left>1160</left>
