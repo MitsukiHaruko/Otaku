@@ -36,3 +36,12 @@ C1 Split list with a menu (Resume, Trailer, Source Select, More Like This):
 C2 Split list with tabs (Episodes, Trailer, Cast & Crew, More Like This, Options):
 
 ![C2](mockups/title-C2_tabs.jpg)
+
+### Title page C2, every tab
+Left/Right switch tabs; Down enters a row (videos, cast, titles), Up goes back to the tabs.
+- mockups/title-C2-1_episodes.jpg
+- mockups/title-C2-2_trailer.jpg (plays inside the window)
+- mockups/title-C2-3a_cast_tabs.jpg (focus on the tab bar)
+- mockups/title-C2-3b_cast_entered.jpg (focus in the cast row)
+- mockups/title-C2-4_more_like_this.jpg
+- mockups/title-C2-5_options.jpg
