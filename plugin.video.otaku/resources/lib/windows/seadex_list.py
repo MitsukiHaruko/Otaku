@@ -1,7 +1,9 @@
 """seadex_list.py - The list shown when SeaDex has several releases for a show
 ===============================================================================
-Each release shows its group, size and SeaDex's tags (Best or Alt, DualAudio, others) at a glance,
-coloured as on releases.moe; the show's SeaDex notes are shown in full beside the list.
+Laid out like a movie details page: the show's poster with the releases listed under it (group, Best or
+Alt, Dual Audio and size for each, so they can be compared at once), the show's SeaDex notes in full on
+the right, and the selected release's details below them: its tags (coloured as on releases.moe) and
+what they mean, the release title and whether it is cached.
 """
 
 import re
@@ -36,10 +38,24 @@ def pick(mal_id, releases):
     return picked
 
 
-def _details(source):
-    state = 'Cached' if source.get('cached') else 'Uncached'
+def _info(source):
+    """Size, resolution and the other release info: '38.25 GB · 1080p · HEVC'."""
     tags = ' '.join(i for i in source['info'] if i not in _SHOWN)
-    return '  |  '.join(filter(None, (state, source_utils.res[source['quality']], tags, str(source['release_title']))))
+    return '  ·  '.join(filter(None, (source.get('size'), source_utils.res[source['quality']], tags)))
+
+
+def _short_size(size):
+    """'412.73 GB' -> '413 GB', '27.04 GB' -> '27.0 GB': fits the release list."""
+    match = re.match(r'([\d.]+)\s*(\w+)', size or '')
+    if not match:
+        return size or ''
+    number = float(match.group(1))
+    return f'{number:.0f} {match.group(2)}' if number >= 100 else f'{number:.1f} {match.group(2)}'
+
+
+def _status(source):
+    debrid = source.get('debrid_provider') or ''
+    return control.lang(30629 if source.get('cached') else 30630) % debrid if debrid else ''
 
 
 def _item(source):
@@ -51,11 +67,16 @@ def _item(source):
     item.setProperties({
         'group': group,
         'size': source.get('size') or '',
+        'size_short': _short_size(source.get('size')),
         'best': 'true' if seadex.get('best', 'BEST' in source['info']) else 'false',
         'dual': 'true' if seadex.get('dual', 'dual audio' in title.lower()) else '',
-        'tags': '  ·  '.join(tags),
-        'taginfo': '\n\n'.join(f'[B]{t}[/B]: {_TAG_INFO[t]}' if t in _TAG_INFO else f'[B]{t}[/B]' for t in tags),
-        'details': _details(source),
+        'tag1': tags[0] if tags else '',
+        'tag2': tags[1] if len(tags) > 1 else '',
+        'tag3': ', '.join(tags[2:]),
+        'taginfo': '\n'.join(f'[B]{t}[/B]: {_TAG_INFO[t]}' if t in _TAG_INFO else f'[B]{t}[/B]' for t in tags),
+        'info': _info(source),
+        'release': title,
+        'status': _status(source),
     })
     return item
 
@@ -68,8 +89,9 @@ class SeaDexList(BaseWindow):
         notes = next((s['seadex']['notes'] for s in self.releases if (s.get('seadex') or {}).get('notes')), '')
         self.setProperty('seadex.notes', notes or control.lang(30622))
         # Texts set here, not as $ADDON[...] in the XML: that names the add-on ID, which differs for Otaku's testing version
-        self.setProperty('seadex.heading', control.lang(30544))
-        self.setProperty('seadex.notes_title', control.lang(30621))
+        for name, string in (('heading', 30544), ('l_group', 30623), ('l_release', 30624), ('l_tags', 30625),
+                             ('l_status', 30626), ('footer', 30627), ('all_text', 30628)):
+            self.setProperty(f'seadex.{name}', control.lang(string))
 
     def onInit(self):
         items = [_item(s) for s in self.releases]
