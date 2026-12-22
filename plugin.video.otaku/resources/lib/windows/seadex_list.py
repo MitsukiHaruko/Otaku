@@ -1,0 +1,88 @@
+"""seadex_list.py - The list shown when SeaDex has several releases for a show
+===============================================================================
+Each release shows its group, size and SeaDex's tags (Best or Alt, DualAudio, others) at a glance,
+coloured as on releases.moe; the show's SeaDex notes are shown in full beside the list.
+"""
+
+import re
+
+import xbmcgui
+
+from resources.lib.ui import control, source_utils
+from resources.lib.windows.base_window import BaseWindow
+
+_GROUP = re.compile(r'^\s*\[([^\]]+)\]')
+_SHOWN = {'SEADEX', 'BEST', 'BATCH', 'DUAL-AUDIO'}  # shown as badges, or true for every SeaDex release
+
+# What SeaDex's tags mean, in releases.moe's words (ThaUnknown/releases-moe, MIT licence)
+_TAG_INFO = {
+    'Dolby Vision': 'This release is Dolby Vision Profile 5 which will not display correctly on unsupported setups.',
+    'HDR': 'This release is HDR which will not display correctly on unsupported setups.',
+    'Deband Required': 'This release requires the use of MPV Deband (Press b). If you cannot deband, get the alt release.',
+    'Deband Recommended': 'This release recommends the use of MPV Deband (Press b). If you cannot deband, still get this release.',
+    'YUV444P': 'This release is encoded in YUV444P which has poor hardware support, make sure your device can play it properly or get the alt release.',
+    'Patch Required': 'This release requires you to download an external patch to fix issues.',
+    'Misplaced Special': 'This release has specials at the top of the file list, make sure you watch the episodes in the correct order.',
+    'VFR': 'This release has a variable framerate, your screen should be set to a multiple of 120hz or use VRR to display it correctly.',
+}
+
+
+def pick(mal_id, releases):
+    """Index of the release picked, len(releases) for "Show all sources", -1 when the list was left."""
+    window = SeaDexList('seadex_select.xml', control.ADDON_PATH, actionArgs={'mal_id': mal_id}, releases=releases)
+    window.doModal()
+    picked = window.picked
+    del window
+    return picked
+
+
+def _details(source):
+    state = 'Cached' if source.get('cached') else 'Uncached'
+    tags = ' '.join(i for i in source['info'] if i not in _SHOWN)
+    return '  |  '.join(filter(None, (state, source_utils.res[source['quality']], tags, str(source['release_title']))))
+
+
+def _item(source):
+    seadex = source.get('seadex') or {}
+    title = str(source['release_title'])
+    group = seadex.get('group') or (_GROUP.match(title).group(1) if _GROUP.match(title) else title)
+    tags = [str(t) for t in seadex.get('tags') or []]
+    item = xbmcgui.ListItem(group)
+    item.setProperties({
+        'group': group,
+        'size': source.get('size') or '',
+        'best': 'true' if seadex.get('best', 'BEST' in source['info']) else 'false',
+        'dual': 'true' if seadex.get('dual', 'dual audio' in title.lower()) else '',
+        'tags': '  ·  '.join(tags),
+        'taginfo': '\n\n'.join(f'[B]{t}[/B]: {_TAG_INFO[t]}' if t in _TAG_INFO else f'[B]{t}[/B]' for t in tags),
+        'details': _details(source),
+    })
+    return item
+
+
+class SeaDexList(BaseWindow):
+    def __init__(self, xml_file, location, actionArgs=None, releases=None):
+        super().__init__(xml_file, location, actionArgs=actionArgs)
+        self.releases = releases or []
+        self.picked = -1
+        notes = next((s['seadex']['notes'] for s in self.releases if (s.get('seadex') or {}).get('notes')), '')
+        self.setProperty('seadex.notes', notes or control.lang(30622))
+
+    def onInit(self):
+        items = [_item(s) for s in self.releases]
+        show_all = xbmcgui.ListItem(control.lang(30545))
+        show_all.setProperty('all', 'true')
+        releases = self.getControl(1000)
+        releases.reset()
+        releases.addItems(items + [show_all])
+        self.setFocusId(1000)
+
+    def onClick(self, control_id):
+        if control_id == 1000:
+            self.picked = self.getControl(1000).getSelectedPosition()
+            self.close()
+
+    def onAction(self, action):
+        if action.getId() in (92, 10):  # back, escape
+            self.picked = -1
+            self.close()

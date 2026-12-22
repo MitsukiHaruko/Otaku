@@ -82,6 +82,8 @@ class Sources(BrowserBase):
                     'tracker': tr.get('tracker') or '',
                     'best': bool(tr.get('isBest')),
                     'dual': bool(tr.get('dualAudio')),
+                    'tags': [str(t) for t in tr.get('tags') or []],
+                    'notes': item.get('notes') or '',
                     'files': [(f.get('name') or '', int(f.get('length') or 0)) for f in tr.get('files') or []],
                 })
         return torrents
@@ -161,6 +163,9 @@ class Sources(BrowserBase):
                 'leechers': 0,
                 'downloads': 0,
                 'best': tr['best'],
+                # Shown in the SeaDex release list; .get(): torrents cached before these were stored lack them
+                'seadex': {'group': tr['group'], 'best': tr['best'], 'dual': tr['dual'],
+                           'tags': tr.get('tags', []), 'notes': tr.get('notes', '')},
             })
         return list_
 
@@ -233,6 +238,7 @@ class Sources(BrowserBase):
             'sub': source_utils.getSubtitle_lang(res['name']),
             'cached': cached,
             'seeders': res['seeders'],
+            'seadex': res.get('seadex') or {},
         }
 
         if not cached:

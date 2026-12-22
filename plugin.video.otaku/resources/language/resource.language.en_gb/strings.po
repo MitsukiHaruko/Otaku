@@ -2344,3 +2344,11 @@ msgstr ""
 msgctxt "#30620"
 msgid "Needs the YouTube add-on, which is not installed. Installs it from the Kodi add-on repository."
 msgstr ""
+
+msgctxt "#30621"
+msgid "SeaDex notes"
+msgstr ""
+
+msgctxt "#30622"
+msgid "No SeaDex notes for this show."
+msgstr ""
