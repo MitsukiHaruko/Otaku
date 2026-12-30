@@ -8,6 +8,7 @@ from resources.lib.WatchlistIntegration import watchlist_update_episode
 from resources.lib.debrid import all_debrid, debrid_link, easynews, premiumize, real_debrid, torbox, easydebrid
 from resources.lib.ui import artwork_sources, client, control, ffprobe_chapters, release_memory, source_utils, player
 from resources.lib.ui.starting import Starting
+from resources.lib.ui.tracks import Tracks
 from resources.lib.windows.base_window import BaseWindow
 
 control.sys.path.append(control.dataPath)
@@ -268,6 +269,11 @@ class Resolver(BaseWindow):
         # playlist (build_playlist added items after the first episode started).
         in_playlist = control.playList.size() > 1
 
+        source = self.return_data['source']
+        tracks = Tracks(self.mal_id, source.get('type') not in ('embed', 'direct') or source.get('provider') in ('aniwave', 'hianime', 'anikoto'))
+
+        if not self.starting.begin():
+            return
         if self.context or (is_widget and not in_playlist):
             # control.print("Playlist-based playback for widget or context menu")
             # Playlist-based playback for:
@@ -301,8 +307,12 @@ class Resolver(BaseWindow):
                 break
         else:
             control.log('no xbmc playing source found; Continuing code', level='warning')
+        playing = monitor.playing
         del monitor
 
+        self.starting.hide()
+        if playing and not self.abort:
+            tracks.begin()
         self.close()
 
         if not self.abort:
@@ -318,6 +328,7 @@ class Resolver(BaseWindow):
                 self.return_data['source']['provider'] if 'provider' in self.return_data['source'] else '',
                 self.context,
                 ch,
+                tracks,
             )
 
     def _build_art_dict(self, use_params=False):

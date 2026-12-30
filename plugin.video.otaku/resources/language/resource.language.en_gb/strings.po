@@ -2212,6 +2212,14 @@ msgctxt "#30630"
 msgid "Not cached on %s: it is downloaded first"
 msgstr ""
 
+msgctxt "#30648"
+msgid "Remember Sound and Subtitles per Show"
+msgstr ""
+
+msgctxt "#30649"
+msgid "Another language, other subtitles or none, chosen in the player: the next episodes of that show start with the same."
+msgstr ""
+
 msgctxt "#30650"
 msgid "Play the Next Episode by Itself"
 msgstr ""

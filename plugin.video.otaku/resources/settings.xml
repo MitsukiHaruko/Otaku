@@ -1300,6 +1300,11 @@
 						</dependency>
 					</dependencies>
 				</setting>
+				<setting id="tracks.remember" type="boolean" label="30648" help="30649">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
 				<setting id="playlist.unaired" type="boolean" label="30391" help="">
 					<level>0</level>
 					<default>false</default>

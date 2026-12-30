@@ -1,7 +1,7 @@
 """player.py - Otaku Playback & Playlist Manager
 ================================================
 Manages video playback lifecycle, skip-time processing,
-audio/subtitle preferences, watchlist updates, and playlist building.
+watchlist updates, and playlist building (audio and subtitles: tracks.py).
 
 Architecture
 ------------
@@ -89,14 +89,10 @@ class WatchlistPlayer(player):
         self.skipintro_offset = control.getInt('skipintro.aniskip.offset')
         self.skipoutro_offset = control.getInt('skipoutro.aniskip.offset')
 
-        self.preferred_audio = control.getInt('general.audio')
-        self.preferred_subtitle_setting = control.getInt('general.subtitles')
-        self.preferred_subtitle_type = control.getInt('subtitles.types')
-        self.preferred_subtitle_keyword = control.getInt('subtitles.keywords')
-
         self.ffprobe_chapters = []
+        self.tracks = None
 
-    def handle_player(self, mal_id, watchlist_update, episode, resume, path, type, provider, context, ffprobe_chapters=None):
+    def handle_player(self, mal_id, watchlist_update, episode, resume, path, type, provider, context, ffprobe_chapters=None, tracks=None):
         self.mal_id = mal_id
         self._watchlist_update = watchlist_update
         self.episode = episode
@@ -118,7 +114,11 @@ class WatchlistPlayer(player):
             self._async_process_skip_times()
 
         # Continue with playback initialization
-        self.keepAlive()
+        self.tracks = tracks
+        try:
+            self.keepAlive()
+        finally:
+            self._stop_tracks()
 
     def _async_process_skip_times(self):
         """Process skip times in background to avoid blocking playback"""
@@ -140,6 +140,9 @@ class WatchlistPlayer(player):
     # ── Playback Callbacks ────────────────────────────────────────────────
 
     def onPlayBackStopped(self):
+        self.ended = self.ended or time.time()
+        self._stop_tracks()
+        self._offer_soon()
         close_playback_windows()
         playList.clear()
         if self.context and self.path:
@@ -160,8 +163,16 @@ class WatchlistPlayer(player):
                 control.jsonrpc(query)
 
     def onPlayBackEnded(self):
+        self.played_to_end = True
+        self.ended = self.ended or time.time()
+        self._stop_tracks()
+        self._offer_soon()
         close_playback_windows()
-        control.closeBusyDialog()
+
+    def _stop_tracks(self):
+        """What the next episode of a playlist starts with is not a change made by the user"""
+        if self.tracks:
+            self.tracks.stop()
 
     def onPlayBackError(self):
         control.closeAllDialogs()
@@ -196,6 +207,7 @@ class WatchlistPlayer(player):
             listitem.addContextMenuItems(context_menu)
 
             control.playList.add(url=url, listitem=listitem)
+
     def _search_next_episode(self):
         """Once this episode is under way, search the sources of the next one in a run of its own."""
         start = min(300, self.total_time / 3)
@@ -257,6 +269,10 @@ class WatchlistPlayer(player):
         # Grab the seek time if available
         if self.resume:
             self.seekTime(self.resume)
+
+        # The sound and subtitles are set already; what the user changes is kept for the show
+        if self.tracks:
+            self.tracks.watch()
 
         # Grab the video tags
         self.vtag = self.getVideoInfoTag()
