@@ -19,7 +19,6 @@ class OtakuAPI:
         # AniDB API setup
         anidb_info = database.get_info('AniDB')
         self.anidbClientName = anidb_info['client_id']
-        self.anidbBaseUrl = 'http://api.anidb.net:9001/httpapi'
         # AniZip API setup
         self.anizipBaseUrl = "https://api.ani.zip"
         # Kitsu API setup
@@ -102,8 +101,8 @@ class OtakuAPI:
         return episodes
 
     def get_anidb_id(self, mal_id):
-        meta_ids = database.get_mappings(mal_id, 'mal_id')
-        return meta_ids.get('anidb_id')
+        from resources.lib.indexers.anidb import ANIDBAPI
+        return ANIDBAPI().get_anidb_id(mal_id)
 
     def get_anidb_episode_meta(self, mal_id):
         from resources.lib.indexers.anidb import ANIDBAPI

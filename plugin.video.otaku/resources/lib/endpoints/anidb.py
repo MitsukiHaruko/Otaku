@@ -1,21 +1,10 @@
-from resources.lib.ui import client, control, database
+from resources.lib.ui import control
 import xml.etree.ElementTree as ET
-
-api_info = database.get_info('AniDB')
-client_name = api_info['client_id']
-base_url = 'http://api.anidb.net:9001/httpapi'
-
-params = {
-    'request': 'anime',
-    'client': client_name,
-    'clientver': 1,
-    'protover': 1
-}
 
 
 def get_episode_meta(anidb_id):
-    params['aid'] = anidb_id
-    r = client.get(base_url, params=params)
+    from resources.lib.indexers.anidb import ANIDBAPI
+    r = ANIDBAPI().get_anime(anidb_id)
     episode_meta = {}
     if r:
         root = control.safe_call(ET.fromstring, r.text, log_msg='AniDB XML parse error')

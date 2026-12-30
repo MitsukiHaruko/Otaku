@@ -1300,7 +1300,8 @@ def PLAY_MOVIE(payload, params):
 
 def _play_movie(payload, params, starting):
     mal_id, eps_watched = payload.rsplit("/")
-    source_select = bool(params.get('source_select'))
+    title_search = bool(params.get('title_search'))
+    source_select = title_search or bool(params.get('source_select'))
     rescrape = bool(params.get('rescrape'))
     show_all_sources = bool(params.get('show_all_sources'))
     resume = params.get('resume')
@@ -1309,8 +1310,9 @@ def _play_movie(payload, params, starting):
     # Populate params with movie metadata from database if not already present
     # This ensures metadata is available even when playing from Information dialog
     if not params.get('name'):
-        from resources.lib.OtakuBrowser import OtakuBrowser
-        OtakuBrowser().get_anime_data(mal_id)
+        if not (title_search and database.get_show(mal_id) and database.get_show_meta(mal_id)):
+            from resources.lib.OtakuBrowser import OtakuBrowser
+            OtakuBrowser().get_anime_data(mal_id)
         anime_meta = database.get_show_meta(mal_id)
         anime_data = database.get_show(mal_id)
         kodi_meta = pickle.loads(anime_data['kodi_meta'])
@@ -1338,7 +1340,13 @@ def _play_movie(payload, params, starting):
 
     sources = MetaBrowser.get_sources(mal_id, 1, 'movie', rescrape, source_select)
     if sources:
-        _mock_args = {'mal_id': mal_id, 'play': True, 'resume': resume, 'context': rescrape or source_select, 'params': params}
+        if title_search:
+            # The release can hold any episode: let the user pick the file, and only track progress
+            # when there is just one episode it can be
+            show = database.get_show(mal_id)
+            episodes = pickle.loads(show['kodi_meta']).get('episodes') if show else None
+            _mock_args.update(pack_select='auto', untracked=str(episodes) != '1')
+
         if control.getInt('general.playstyle.movie') == 1 or source_select or rescrape:
             from resources.lib.windows.source_select import SourceSelect
             if control.getInt('general.dialog') in (5, 6):

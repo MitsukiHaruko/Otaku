@@ -3,6 +3,18 @@ import pickle
 
 from resources.lib.ui import control, database, utils
 
+FINISHED = ('FINISHED', 'Finished Airing')
+AIRING = ('RELEASING', 'Currently Airing')
+UPCOMING = ('NOT_YET_RELEASED', 'Not yet aired')
+NO_EPISODES_HOURS = 6  # how long to remember that no source had episodes for a show
+
+EPISODE_DETAILS_HOURS = 24  # how long episode details from other sources are kept, so gaps of new episodes get filled
+LENGTHS_HOURS = 7 * 24  # how long the lengths of a show's episodes are kept before they are asked for again
+DISC_HOURS = 30 * 24  # the same for the picture of a film's disc
+EXTRAS_WAIT = 0.7  # seconds an episode list waits for either the first time, counted from when it is ready itself
+DETAILS_WAIT = 3  # seconds it waits for what fills the gaps of its episodes: a site that doesn't answer would hold it up for long
+ODD_LENGTH = 5 * 60  # seconds an episode has to be longer or shorter than the show's others for skins to point it out
+
 # Lazy browser initialization for improved startup performance
 _BROWSER_INSTANCE = None
 
@@ -90,6 +102,99 @@ def get_anime_init(mal_id):
             data = []
     _fill_backgrounds(data, show_meta)
     return data, 'episodes'
+
+
+def _episodes_from(source, mal_id, show_meta):
+    # Imported one by one as needed
+    if source == 'simkl':
+        from resources.lib.indexers.simkl import SIMKLAPI as api
+    elif source == 'anizip':
+        from resources.lib.indexers.anizip import ANIZIPAPI as api
+    elif source == 'jikanmoe':
+        from resources.lib.indexers.jikanmoe import JikanAPI as api
+    elif source == 'anidb':
+        from resources.lib.indexers.anidb import ANIDBAPI as api
+    elif source == 'kitsu':
+        from resources.lib.indexers.kitsu import KitsuAPI as api
+    elif source == 'otaku':
+        from resources.lib.indexers.otaku import OtakuAPI as api
+    else:
+        return []
+    return api().get_episodes(mal_id, show_meta)
+
+
+def _numbered_episodes(mal_id, kodi_meta, show_meta):
+    """Plain 'Episode N' entries from the show's episode count, so a show no source knows can still be played.
+
+    They are not stored: stored episodes of a finished show are never fetched again.
+    """
+    status = kodi_meta.get('status')
+    if status not in FINISHED and (status not in AIRING or control.getBool('interface.aired_episodes')):
+        return []  # can't tell which episodes are out
+    from resources.lib import indexers
+    count = control.safe_call(int, kodi_meta.get('episodes'), default=0)
+    watched = control.safe_call(int, indexers.get_eps_watched(mal_id, kodi_meta), default=0)
+    art = control.safe_call(pickle.loads, show_meta['art'], default={}) or {}
+    poster = kodi_meta.get('poster')
+    unique_ids = {'mal_id': str(mal_id), **database.get_unique_ids(mal_id, 'mal_id')}
+    items = []
+    for number in range(1, count + 1):
+        info = {
+            'UniqueIDs': unique_ids,
+            'title': f'Episode {number}',
+            'plot': '',
+            'season': 1,
+            'episode': number,
+            'tvshowtitle': kodi_meta.get('title_userPreferred'),
+            'mediatype': 'episode',
+            **{key: kodi_meta.get(key) for key in ('status', 'genre', 'country', 'cast', 'studio', 'mpaa', 'year')},
+        }
+        if watched >= number:
+            info['playcount'] = 1
+        items.append(utils.allocate_item(f'Episode {number}', f'play/{mal_id}/{number}', False, True, [], poster, info, art.get('fanart'), poster))
+    return items
+
+
+def get_episode_page(mal_id):
+    """(items, content type, whether no episode information was found) for a show's episode list.
+
+    Without episode information a 'Search by title' entry follows the numbered episodes.
+    """
+    data, content = get_anime_init(mal_id)
+    if database.get_episode_list(mal_id):
+        return data, content, False
+    show = database.get_show(mal_id)
+    kodi_meta = pickle.loads(show['kodi_meta']) if show else {}
+    if kodi_meta.get('status') not in FINISHED + AIRING:
+        return data, content, False  # not released yet, or the show couldn't be loaded
+    show_meta = database.get_show_meta(mal_id)
+    art = (pickle.loads(show_meta['art']) or {}) if show_meta else {}
+    poster = kodi_meta.get('poster')
+    info = {'UniqueIDs': {'mal_id': str(mal_id)}, 'title': control.lang(30549), 'plot': control.lang(30550), 'mediatype': 'video'}
+    search = utils.allocate_item(control.lang(30549), title_search_url(mal_id), False, False, [], poster, info, art.get('fanart'), poster)
+    return list(data or []) + [search], content, True
+
+
+def title_search_url(mal_id):
+    return f'play_movie/{mal_id}/?title_search=1'
+
+
+def _anidb_details(mal_id):
+    """{episode: (title, plot, image, air date)} from AniDB, or None when it has no episodes."""
+    from resources.lib.indexers.anidb import ANIDBAPI
+    api = ANIDBAPI()
+    episodes = api.get_episode_meta(mal_id)['episodes'] if api.get_anidb_id(mal_id) else []
+    return {ep['episode']: (None if ep['title'] == f'Episode {ep["episode"]}' else ep['title'], ep['summary'], None, ep['airdate'])
+            for ep in episodes} or None
+
+
+def _describe_by_show(episodes, plot):
+    """Show the show's description, marked as such, for episodes without their own. Not stored, so a real one can follow."""
+    if not plot or control.getBool('interface.cleantitles'):
+        return
+    for episode in episodes or []:
+        if episode and episode['info'].get('plot') in (None, '', 'No plot available'):
+            episode['info']['plot'] = f'[I]{control.lang(30553)}[/I][CR]{plot}'
 
 
 def _fill_backgrounds(episodes, show_meta):

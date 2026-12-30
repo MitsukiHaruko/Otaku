@@ -27,6 +27,8 @@ import xbmcvfs
 import os
 import sys
 import json
+import pickle
+import re
 import shutil
 import threading
 
@@ -429,6 +431,18 @@ def lang(x):
 
 def addon_url(url):
     return f"plugin://{ADDON_ID}/{url}"
+def folder_path():
+    """Plugin path of the list that is open, without parameters and trailing slash."""
+    return xbmc.getInfoLabel('Container.FolderPath').split('?')[0].rstrip('/')
+
+
+def wait_for_folder(path, timeout=5000):
+    """True once the list at *path* is open in a media window, False if it isn't within *timeout* ms."""
+    for _ in range(timeout // 100):
+        if xbmc.getCondVisibility('Window.IsMedia') and folder_path() == path:
+            return True
+        xbmc.sleep(100)
+    return False
 
 
 def get_plugin_url(url):
@@ -618,6 +632,12 @@ def jsonrpc(json_data):
     return json.loads(xbmc.executeJSONRPC(json.dumps(json_data)))
 
 
+def info_labels(*names):
+    """Kodi's info labels by JSON-RPC, in the order asked for: for everything about the entries of a list. xbmc.getInfoLabel
+    reads those without Kodi's lock, and Kodi crashes if the list gets new entries at that very moment."""
+    answer = jsonrpc({'jsonrpc': '2.0', 'id': 1, 'method': 'XBMC.GetInfoLabels', 'params': {'labels': list(names)}})
+    found = answer.get('result') or {}
+    return [found.get(name, '') for name in names]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -759,15 +779,221 @@ def schedule_next_page_prefetch(items, prefetch_callable):
     threading.Thread(target=_run, daemon=True).start()
 
 
-def bulk_draw_items(video_data):
+def _is_hidden(item):
+    """True for a hentai or ecchi title. Entries without genres are looked up in the stored shows."""
+    from resources.lib.ui import database
+    info = item.get('info') or {}
+    genres = info.get('genre')
+    if not genres:
+        mal_id = (info.get('UniqueIDs') or {}).get('mal_id')
+        if not mal_id:
+            found = re.match(r'(?:animes|play|play_movie|watchlist_to_ep|watchlist_to_movie)/(\d+)', item.get('url') or '')
+            mal_id = found.group(1) if found else None
+        show = database.get_show(mal_id) if mal_id else None
+        genres = pickle.loads(show['kodi_meta']).get('genre') if show else None
+    names = {str(g.get('name') if isinstance(g, dict) else g).lower() for g in ([genres] if isinstance(genres, str) else genres or [])}
+    return bool(names & {'hentai', 'ecchi'})
+
+
+def _add_formats(video_data):
+    """Property Format of show rows: TV, MOVIE, OVA, ONA or SPECIAL. Their media type can't tell: every title with one
+    episode is a movie there, since it plays without a list of episodes"""
+    from resources.lib.ui import database
+    shows = {}
+    for item in filter(None, video_data or []):
+        info = item.get('info') or {}
+        mal_id = str((info.get('UniqueIDs') or {}).get('mal_id') or '')
+        if mal_id.isdigit() and info.get('mediatype') in ('tvshow', 'movie'):
+            shows.setdefault(int(mal_id), []).append(item)
+    for mal_id, media_format in database.get_formats(list(shows)).items():
+        for item in shows[mal_id]:
+            item['properties'] = {**(item.get('properties') or {}), 'Format': media_format}
+
+
+def bulk_draw_items(video_data, title_page=False):
+    if getBool('interface.hide.adult'):
+        video_data = [item for item in video_data or [] if item and not safe_call(_is_hidden, item, default=False, log_msg='Adult check failed')]
+    safe_call(_add_formats, video_data, log_msg='Formats failed')
     from resources.lib.ui import scores
-    safe_call(scores.apply_preferred, video_data, log_msg='Score sources failed')
-    list_items = bulk_dir_list(video_data, True)
-    return xbmcplugin.addDirectoryItems(HANDLE, list_items)
+    # Scores that need slow per-show lookups are fetched after the list is on screen (see draw_items)
+    safe_call(scores.apply_preferred, video_data, False, log_msg='Score sources failed')
+    if scores.enabled_sources():
+        import copy
+        data = safe_call(copy.deepcopy, [item for item in video_data or [] if item])  # before drawing changes the items
+        if data:
+            _after_directory.append(lambda: scores.warm_missing(data))
+    list_items = bulk_dir_list(video_data, True, title_page)
+    xbmcplugin.addDirectoryItems(HANDLE, list_items)
+    return len(list_items)
 
 
-def draw_items(video_data, content_type=''):
-    bulk_draw_items(video_data)
+_after_directory = []  # work for after endOfDirectory: Kodi shows the list while this runs
+
+
+def _run_after_directory():
+    while _after_directory:
+        safe_call(_after_directory.pop(0), log_msg='Work after the list failed')
+
+
+class _OnTheWay(threading.Thread):
+    """Back pressed while Kodi waits for this list: Kodi stands still until the script has ended, which may take as long as the
+    site it is asking. Skins can note the key instead (property kaleido.back of the home window; kaleido.going: the address of
+    the list they wait for). The list is given up then, Kodi shows the one before at once, and the script ends at its next
+    request."""
+
+    def __init__(self):
+        super().__init__(name='Otaku: Back on the way', daemon=True)
+        self.address = ''.join(sys.argv[:3:2])
+        self.given_up = False
+        self.done = threading.Event()
+        self.lock = threading.Lock()
+
+    def run(self):
+        while not self.done.wait(.05) and homeWindow.getProperty('kaleido.going') == self.address:
+            if homeWindow.getProperty('kaleido.back'):
+                with self.lock:
+                    if not self.done.is_set():
+                        self.given_up = True
+                        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+                break
+
+    def ends(self):
+        """The list is there. False if nobody waits for it any more."""
+        with self.lock:
+            self.done.set()
+        return not self.given_up
+
+
+_on_the_way = _OnTheWay()
+_ASKED_IN = xbmcgui.getCurrentWindowId()  # right at the start: until the list is ready somebody may have gone on to another window
+
+
+def mind_back():
+    if HANDLE > 0 and homeWindow.getProperty('kaleido.going') == _on_the_way.address:
+        _on_the_way.start()
+
+
+def stop_if_given_up():
+    """Called before each request. Threads finish what they are doing: what they find is often stored together."""
+    if _on_the_way.given_up and threading.current_thread() is threading.main_thread():
+        sys.exit()
+
+
+def _select(list_id, *rows, focus=True):
+    """Selects these rows of a list, one after the other, and gives it the focus. Without "absolute" Kodi counts from the first row
+    in view, and a list seen before opens where it was left."""
+    if focus:
+        for row in rows:
+            xbmc.executebuiltin(f'Control.SetFocus({list_id},{row},absolute)')
+    else:
+        videos = xbmcgui.Window(10025)  # a control must not outlive the variable of its window: Kodi crashes then
+        for row in rows:
+            videos.getControl(list_id).selectItem(row)
+
+
+def for_videos():
+    """Whether the videos window asks for this list. The player's menu and widgets do so, too: what is open in the videos window
+    (its selection, its cover) is none of their business."""
+    return _ASKED_IN == 10025
+
+
+_mark = ''  # this run's, while it is about a title page in the videos window
+_overlaps = False  # another run was still busy with one when this one began
+
+
+def begin_title_page():
+    """Kodi loads the open list again whenever it has scanned the library, as it does after each start, even if that list is still
+    on its way: two runs make the same page then. The one asked for last looks after the page on the screen (its cover, its
+    selection, what it tells beside its list), the others only hand over their list.
+    Skins can cover the page as long as Otaku is busy with it (kaleido.tpbusy), until everything is in place (kaleido.tpready)."""
+    global _mark, _overlaps
+    if for_videos():
+        _mark, _overlaps = str(HANDLE), bool(homeWindow.getProperty('kaleido.tprun'))
+        homeWindow.setProperty('kaleido.tprun', _mark)
+        homeWindow.setProperty('kaleido.tpbusy', '1')  # a listing Kodi serves from its cache never gets here
+
+
+def end_title_page():
+    if is_newest():
+        homeWindow.clearProperty('kaleido.tprun')
+        homeWindow.clearProperty('kaleido.tpbusy')
+
+
+def is_newest():
+    """Whether this run looks after the title page on the screen (begin_title_page)."""
+    return bool(_mark) and homeWindow.getProperty('kaleido.tprun') == _mark
+
+
+def _page_is_open():
+    return (xbmcgui.getCurrentWindowId() == 10025 and not xbmc.getCondVisibility('Container.IsUpdating')
+            and xbmc.getInfoLabel('Container.FolderPath') == f'{sys.argv[0]}{sys.argv[2]}')
+
+
+def _came_through(count, content_type):
+    """Whether the page has its list although another run overlapped with this one. Kodi collects the entries of both in one place
+    and hands out what is there once the first of them is ready, to whoever is faster: the page may have got none of them, or
+    some of them twice. It is loaded once more then. And Kodi may have kept a copy, though it was told not to (that gets lost
+    there, too): it would show that one the next time the title is opened, without asking for the list."""
+    page = f'{sys.argv[0]}{sys.argv[2]}'
+    for _ in range(200):
+        if not xbmc.getCondVisibility('Window.IsActive(busydialog)') and _page_is_open():
+            break
+        xbmc.sleep(50)
+    address, _, parameters = page.partition('?')
+    name = xbmc.getCacheThumbName('?'.join(filter(None, (address.rstrip('/'), parameters)))).partition('.')[0]
+    xbmcvfs.delete(f'special://temp/archive_cache/10025-{name}.fi')
+    for _ in range(10):
+        if info_labels('Container.NumItems', 'Container.Content') == [str(count), content_type]:
+            return True
+        xbmc.sleep(50)
+    if not _page_is_open():
+        return True
+    homeWindow.clearProperty('kaleido.tprun')  # it is the next run's page then, and that one overlaps with nobody
+    xbmc.executebuiltin('Container.Refresh')
+    return False
+
+
+def holds_properties():
+    """Whether the skin keeps what a title page tells beside its list (hold_properties)."""
+    return bool(xbmcgui.Window(10025).getProperty('kaleido.held'))
+
+
+def hold_properties(properties, tries=150):
+    """What a title page tells beside its list, for skins that keep it: as the properties of the one entry of a list whose number
+    they name (property kaleido.held of the videos window), page being the address it belongs to. Kodi empties the properties
+    of the container the moment it loads the list again, after every video, and what is made of them would be gone until then."""
+    window = xbmcgui.Window(10025)
+    held = window.getProperty('kaleido.held')
+    if not held:
+        return
+    for _ in range(tries):  # until this page is on the screen: the one before has its own
+        if _page_is_open():
+            entry = xbmcgui.ListItem(offscreen=True)
+            entry.setProperties({**properties, 'page': f'{sys.argv[0]}{sys.argv[2]}'})
+            window.getControl(int(held)).addItems([entry])  # not without the variable: Kodi crashes if the window is gone by then
+            return
+        xbmc.sleep(30)
+
+
+def draw_items(video_data, content_type='', title_page=False, about=None, more=None):
+    """about: the properties of a title page, set for the container as well. more: gives the ones that were not known yet when the
+    list was ready, or None as long as that is so"""
+    if _on_the_way.given_up:
+        return
+    steps_on = False  # Kodi began to load the page again when the selection was about to move on from the last episode watched
+    if title_page and is_newest():
+        # For skins. kaleido.tpfrom: the number of the last episode watched, while the page moves on from it.
+        # kaleido.tpto: the number of the episode an opened page (kaleido.open.path) stays on if that is not the next
+        # one to watch (all watched, or smart scroll off); the skin can't know its banner in advance
+        steps_on = bool(homeWindow.getProperty('kaleido.tpfrom')) and not homeWindow.getProperty('kaleido.open.path')
+        for name in ('tpready', 'tpglide', 'tpfrom', 'tpto'):
+            homeWindow.clearProperty(f'kaleido.{name}')
+    count = bulk_draw_items(video_data, title_page)
+    placed = None  # the list and the row its selection was sent to
+    slide = False  # that is the last episode watched: the selection moves on to the next one
+    upcoming = None  # the list, the index of the first episode not watched yet in it, and the number watched
+    offset = 0  # 1 if Kodi's entry for the folder above comes first: it is a row, but the numbers Kodi tells leave it out
+    note = ''  # the page and how many of its episodes are watched, for a skin that keeps it as long as the page is open
     if content_type:
         xbmcplugin.setContent(HANDLE, content_type)
     if content_type == 'episodes':
