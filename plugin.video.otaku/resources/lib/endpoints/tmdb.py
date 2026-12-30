@@ -7,10 +7,11 @@ apiKey = api_info.get('api_key', '')
 baseUrl = "https://api.themoviedb.org/3/"
 thumbPath = "https://image.tmdb.org/t/p/w500"
 backgroundPath = "https://image.tmdb.org/t/p/original"
+SEASON_PICTURES = 12  # of each kind, before those of the whole show
 
 
-def getArt(meta_ids, mtype, limit=None):
-    art = {}
+def _find_id(meta_ids):
+    """The number of a title at TMDB. None if neither the mappings nor TMDB itself know it."""
     mid = meta_ids.get('themoviedb_id')
     if mid is None:
         tvdb = meta_ids.get('thetvdb_id')
@@ -24,6 +25,33 @@ def getArt(meta_ids, mtype, limit=None):
             res = res.get('tv_results')
             if res:
                 mid = res[0].get('id')
+    return mid
+
+
+def pictures(meta_ids, mtype, season=None):
+    """Every poster and background of a title (see artwork_sources.pictures): those of its season first, then the best rated ones.
+    None if TMDB couldn't be asked."""
+    mid = _find_id(meta_ids)
+    found = {'poster': [], 'fanart': []}
+    if not mid:
+        return found
+    paths = [f'tv/{mid}/season/{season}'] if season and mtype == 'tv' else []
+    languages = dict.fromkeys(('en', 'ja', control.xbmc.getLanguage(control.xbmc.ISO_639_1) or 'en', 'null'))
+    for path in (*paths, f'{mtype[0:5]}/{mid}'):
+        response = client.get(f'{baseUrl}{path}/images', params={'include_image_language': ','.join(languages), 'api_key': apiKey}, timeout=10)
+        if not response and response.status_code != 404:
+            return None
+        known = control.safe_json(response)
+        for kind, name, size in (('poster', 'posters', thumbPath), ('fanart', 'backdrops', backgroundPath)):
+            found[kind] += [{'url': size + item['file_path'], 'width': item.get('width') or 0, 'height': item.get('height') or 0,
+                             'language': item.get('iso_639_1') or 'none'} for item in known.get(name) or []
+                            if item.get('file_path')][:SEASON_PICTURES if 'season' in path else None]
+    return found
+
+
+def getArt(meta_ids, mtype, limit=None):
+    art = {}
+    mid = _find_id(meta_ids)
 
     if mid:
         params = {
@@ -36,7 +64,9 @@ def getArt(meta_ids, mtype, limit=None):
         if res:
             # Backdrops are for fanart (wide 16:9 background images)
             if res.get('backdrops'):
-                backdrops = res['backdrops'][:limit] if limit else res['backdrops']
+                # Plain artwork before versions with the title written on them
+                backdrops = sorted(res['backdrops'], key=lambda item: bool(item.get('iso_639_1')))
+                backdrops = backdrops[:limit] if limit else backdrops
                 items = [backgroundPath + item['file_path'] for item in backdrops if item.get('file_path')]
                 art['fanart'] = items
 

@@ -342,7 +342,7 @@ msgid "Choose Sorting.."
 msgstr ""
 
 msgctxt "#30080"
-msgid "Clear Selected Fanart"
+msgid "Clear Selected Artwork"
 msgstr ""
 
 msgctxt "#30081"
@@ -384,7 +384,7 @@ msgstr ""
 msgctxt "#30089"
 msgid ""
 "[COLOR red]WARNING[/COLOR]\n"
-"This will clear all selected fanart, are you sure?"
+"This will clear all selected posters and fanart, are you sure?"
 msgstr ""
 
 msgctxt "#30090"
@@ -2174,6 +2174,34 @@ msgstr ""
 
 msgctxt "#30578"
 msgid "Searches the sources of the next episode in the background, so it starts faster. The results are kept for 8 hours. Episodes that came out less than 2 days ago are searched when you open them."
+msgstr ""
+
+msgctxt "#30584"
+msgid "Banners and Trailers"
+msgstr ""
+
+msgctxt "#30585"
+msgid "Cycle Banners"
+msgstr ""
+
+msgctxt "#30586"
+msgid "The selected title changes its banner every 10 seconds, in skins that support it (with TMDb Helper). On a title's page only when all episodes have the same banner. Off: the banner stays the same."
+msgstr ""
+
+msgctxt "#30587"
+msgid "Number of Banners to Cycle"
+msgstr ""
+
+msgctxt "#30588"
+msgid "Titles with fewer banners cycle through the ones they have. If you have chosen banners for a title yourself, all of those are used."
+msgstr ""
+
+msgctxt "#30589"
+msgid "Different Banner for Every Episode"
+msgstr ""
+
+msgctxt "#30590"
+msgid "On a title's page. Every episode keeps its own banner, without cycling. When there are more episodes than banners, the banners repeat. Off: all episodes have the same banner, or cycle through them."
 msgstr ""
 
 msgctxt "#30591"

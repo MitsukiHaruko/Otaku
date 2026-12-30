@@ -1828,15 +1828,9 @@ def _close_art_picker():
 def FANART_SELECT(payload, params):
     from resources.lib.ui import artwork_sources
     mal_id = _picker_mal_id(payload)
-    if not (episode := database.get_episode(mal_id)):
+    if not database.get_show_meta(mal_id):
         MetaBrowser.get_anime_init(mal_id)
-        episode = database.get_episode(mal_id)
-    stored = (pickle.loads(episode['kodi_meta'])['image']['fanart'] or []) if episode else []
-    show_meta = database.get_show_meta(mal_id)
-    if show_meta:
-        art = pickle.loads(show_meta['art']) or {}
-        stored = list(stored) + [u for u in (art.get('fanart') or []) if u not in stored]
-    choices = artwork_sources.background_choices(mal_id, stored=stored)
+    choices = artwork_sources.background_choices(mal_id)
     _draw_art_choices('fanart', mal_id, choices, artwork_sources.get_selections('fanart', mal_id))
 
 
@@ -1864,12 +1858,7 @@ def FANART_TOGGLE(payload, params):
 def POSTER_SELECT(payload, params):
     from resources.lib.ui import artwork_sources
     mal_id = _picker_mal_id(payload)
-    current = None
-    show = database.get_show(mal_id)
-    if show and show.get('kodi_meta'):
-        kodi_meta = pickle.loads(show['kodi_meta'])
-        current = kodi_meta.get('poster') or kodi_meta.get('image', {}).get('poster') if isinstance(kodi_meta, dict) else None
-    choices = artwork_sources.poster_choices(mal_id, current=current if isinstance(current, str) else None)
+    choices = artwork_sources.poster_choices(mal_id)
     _draw_art_choices('poster', mal_id, choices, artwork_sources.get_selection('poster', mal_id))
 
 
@@ -2119,17 +2108,20 @@ def CLEAR_SELECTED_FANART(payload, params):
     if confirm == 0:
         return
 
-    # Clear all fanart selections using string lists
-    control.setStringList('fanart.mal_ids', [])
-    control.setStringList('fanart.selections', [])
+    # Clear all selections using string lists
+    for kind in ('fanart', 'poster'):
+        control.setStringList(f'{kind}.mal_ids', [])
+        control.setStringList(f'{kind}.selections', [])
     if not silent:
-        control.notify(f'{control.ADDON_NAME}: Fanart', 'Fanart Successfully Cleared', sound=False)
+        control.notify(f'{control.ADDON_NAME}: Artwork', 'Artwork Successfully Cleared', sound=False)
 
 
 @Route('rebuild_database')
 def REBUILD_DATABASE(payload, params):
     from resources.lib.ui.database_sync import SyncDatabase
     SyncDatabase().re_build_database()
+
+
 
 
 @Route('wipe_addon_data')

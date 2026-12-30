@@ -83,30 +83,11 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
             fanart = control.OTAKU_FANART
         else:
             if isinstance(fanart, list):
-                if control.getBool('context.otaku.fanartselect') and self._mal_id:
-                    cache_key = f"fanart_{self._mal_id}"
-                    if cache_key in _artwork_cache:
-                        fanart = _artwork_cache[cache_key]
-                    else:
-                        # Get fanart selection using string lists
-                        mal_ids = control.getStringList('fanart.mal_ids')
-                        fanart_selections = control.getStringList('fanart.selections')
-                        mal_id_str = str(self._mal_id)
-
-                        try:
-                            index = mal_ids.index(mal_id_str)
-                            fanart_select = fanart_selections[index] if index < len(fanart_selections) else ''
-                            fanart = artwork_sources.pick_selected(fanart_select, fanart)
-                        except (ValueError, IndexError):
-                            fanart = random.choice(fanart)
-                        _artwork_cache[cache_key] = fanart
-                else:
-                    cache_key = f"fanart_{self._mal_id}"
-                    if cache_key in _artwork_cache:
-                        fanart = _artwork_cache[cache_key]
-                    else:
-                        fanart = random.choice(fanart)
-                        _artwork_cache[cache_key] = fanart
+                cache_key = f"fanart_{self._mal_id}"
+                if cache_key not in _artwork_cache:
+                    chosen = artwork_sources.get_selection('fanart', self._mal_id) if self._mal_id else ''
+                    _artwork_cache[cache_key] = artwork_sources.pick_selected(chosen, fanart)
+                fanart = _artwork_cache[cache_key]
             # If fanart is already a string (pre-selected), use it directly
 
         # Handle clearlogo with new artwork.clearlogo setting
@@ -126,7 +107,7 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
 
         # Set properties in batch
         self.setProperty('item.art.fanart', fanart)
-        self.setProperty('item.art.poster', self.item_information.get('poster'))
+        self.setProperty('item.art.poster', artwork_sources.poster_of(self._mal_id, self.item_information.get('poster')))
         self.setProperty('item.art.clearlogo', clearlogo)
         self.setProperty('item.info.title', self.item_information.get('name'))
 

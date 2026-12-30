@@ -1,7 +1,7 @@
 import pickle
 import xbmcgui
 
-from resources.lib.ui import control, database
+from resources.lib.ui import artwork_sources, control, database
 from resources.lib.windows.base_window import BaseWindow
 from resources.lib.windows.download_manager import Manager
 from resources.lib.windows.resolver import Resolver
@@ -32,7 +32,7 @@ class SourceSelect(BaseWindow):
                 self.setProperty('item.info.title', anime_init[0][episode - 1]['info']['title'])
                 self.setProperty('item.info.plot', anime_init[0][episode - 1]['info']['plot'])
                 self.setProperty('item.art.thumb', anime_init[0][episode - 1]['image']['thumb'])
-                self.setProperty('item.art.poster', anime_init[0][episode - 1]['image']['poster'])
+                self.setProperty('item.art.poster', artwork_sources.poster_of(actionArgs.get('mal_id'), anime_init[0][episode - 1]['image']['poster']))
             except IndexError:
                 self.setProperty('item.info.season', '-1')
                 self.setProperty('item.info.episode', '-1')
@@ -51,7 +51,7 @@ class SourceSelect(BaseWindow):
                 self.setProperty('item.info.plot', kodi_meta.get('plot'))
                 self.setProperty('item.info.rating', str(kodi_meta.get('rating', {}).get('score')))
                 self.setProperty('item.info.aired', kodi_meta.get('start_date') or '')
-                self.setProperty('item.art.thumb', kodi_meta.get('poster'))
+                self.setProperty('item.art.thumb', artwork_sources.poster_of(actionArgs.get('mal_id'), kodi_meta.get('poster')))
                 try:
                     self.setProperty('item.info.year', kodi_meta.get('start_date').split('-')[0])
                 except AttributeError:

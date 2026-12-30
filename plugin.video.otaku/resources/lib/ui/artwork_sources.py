@@ -6,11 +6,14 @@ nothing and the list falls back to the (low resolution) cover. This module:
 - finds the series IDs of an earlier season by following MAL's prequel chain,
   so backgrounds come from the whole series (the way TMDb-based add-ons show them);
 - lists every background and poster available for a show, with its source and
-  size, for the Select Fanart / Select Poster pickers;
-- stores and reads per-show poster selections.
+  size, for skins (artwork) and the Select Fanart / Select Poster pickers;
+- stores and reads which of them were chosen for a show.
 """
 
+import pickle
 import random
+import re
+import time
 
 from resources.lib.endpoints import fanart, tmdb, tvdb
 from resources.lib.ui import client, control, database, utils
@@ -19,8 +22,11 @@ ANILIST_URL = 'https://graphql.anilist.co'
 KITSU_URL = 'https://kitsu.io/api/edge/anime/'
 SIMKL_URL = 'https://api.simkl.com/'
 MAX_PREQUEL_HOPS = 8
-# Keeps the pickers short enough to scroll with a remote.
-MAX_PER_SOURCE = 20
+# Keeps the lists short enough to scroll with a remote.
+MAX_PER_SOURCE = 30
+KINDS = ('poster', 'fanart')
+PICTURES_HOURS = 24
+PICTURES_WAIT = 8  # seconds for all sources together: what comes later is there the next time
 _IMAGES_QUERY = '''
 query ($id: Int) {
   Media(idMal: $id, type: ANIME) { bannerImage coverImage { extraLarge } }
@@ -43,6 +49,11 @@ def _usable_ids(meta_ids):
 
 def find_series_ids(mal_id):
     """Return TVDB/TMDb IDs of the nearest earlier season that has them, or {}."""
+    return _usable_ids(_find_earlier(mal_id))
+
+
+def _find_earlier(mal_id):
+    """The mapping row of the nearest earlier season that has TVDB/TMDb IDs, or {}."""
     seen = {mal_id}
     current = mal_id
     for _ in range(MAX_PREQUEL_HOPS):
@@ -52,40 +63,61 @@ def find_series_ids(mal_id):
             break
         for prequel_id in prequels:
             seen.add(prequel_id)
-            ids = _usable_ids(database.get_mappings(prequel_id, 'mal_id'))
-            if ids:
+            row = database.get_mappings(prequel_id, 'mal_id')
+            if ids := _usable_ids(row):
                 control.log(f'Artwork: using series IDs {ids} from prequel mal_id={prequel_id} for mal_id={mal_id}')
-                return ids
+                return row
         current = prequels[0]
     return {}
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-#  Kitsu and AniList images
+#  Kitsu, MyAnimeList, AniList and Simkl images
 # ═══════════════════════════════════════════════════════════════════════════
 
 def kitsu_images(mal_id):
-    """Kitsu's wide cover (3360x800 when available) and poster for a show."""
+    """Kitsu's wide cover (3360x800 when available) and poster for a show. None if Kitsu couldn't be asked."""
     kitsu_id = (database.get_mappings(mal_id, 'mal_id') or {}).get('kitsu_id')
     if not kitsu_id:
         return {}
-    response = client.get(f'{KITSU_URL}{kitsu_id}', headers={'Accept': 'application/vnd.api+json'})
+    response = client.get(f'{KITSU_URL}{kitsu_id}', headers={'Accept': 'application/vnd.api+json'}, timeout=10)
+    if _failed(response):
+        return None
     attributes = ((control.safe_json(response) or {}).get('data') or {}).get('attributes') or {}
     images = {}
     cover = attributes.get('coverImage') or {}
     if cover.get('original'):
         size = ((cover.get('meta') or {}).get('dimensions') or {}).get('large') or {}
         images['cover'] = (cover['original'], size.get('width'), size.get('height'))
+        images['small cover'] = cover.get('small')
     poster = attributes.get('posterImage') or {}
     if poster.get('original'):
         images['poster'] = poster['original']
+        images['small poster'] = poster.get('medium')
     return images
 
 
 def anilist_images(mal_id):
-    response = client.post(ANILIST_URL, json_data={'query': _IMAGES_QUERY, 'variables': {'id': int(mal_id)}})
+    """AniList's banner and poster for a show. None if AniList couldn't be asked."""
+    response = client.post(ANILIST_URL, json_data={'query': _IMAGES_QUERY, 'variables': {'id': int(mal_id)}}, timeout=10)
+    if _failed(response):
+        return None
     media = ((control.safe_json(response) or {}).get('data') or {}).get('Media') or {}
     return {'banner': media.get('bannerImage'), 'poster': (media.get('coverImage') or {}).get('extraLarge')}
+
+
+def mal_posters(mal_id):
+    """All posters MyAnimeList has for a show. None if it couldn't be asked."""
+    response = client.get(f'{control.MAL_API_BASE_URL}/anime/{int(mal_id)}/pictures', timeout=10)
+    if _failed(response):
+        return None
+    found = [(item.get('webp') or item.get('jpg') or {}).get('large_image_url') for item in control.safe_json(response).get('data') or []]
+    return [url for url in found if url]
+
+
+def _failed(response):
+    """True for no answer, but not for the answer that there is no such title."""
+    return not response and response.status_code != 404
 
 
 def simkl_background(mal_id):
@@ -126,12 +158,19 @@ def release_year(anime):
     return int(year) if str(year).isdigit() else None
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+#  Every picture of a title
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Posters from the sites that have them for each season first, backgrounds from those with large ones
+_ORDER = {'poster': ('MyAnimeList', 'AniList', 'Kitsu', 'TMDb', 'TVDB', 'Fanart.tv'),
+          'fanart': ('TMDb', 'Fanart.tv', 'TVDB', 'Simkl', 'Kitsu', 'AniList')}
 _HOST_LABELS = (('fanart.tv', 'Fanart.tv'), ('tmdb.org', 'TMDb'), ('thetvdb.com', 'TVDB'), ('kitsu', 'Kitsu'),
                 ('anilist.co', 'AniList'), ('myanimelist.net', 'MyAnimeList'))
 
 
 def _source_label(url):
-    return next((label for host, label in _HOST_LABELS if host in url), 'Other')
+    return next((label for host, label in _HOST_LABELS if host in url), '')
 
 
 def _add(choices, url, label):
@@ -189,6 +228,20 @@ def poster_choices(mal_id, mtype='tv', current=None):
 #  Per-show selections
 # ═══════════════════════════════════════════════════════════════════════════
 
+def chosen(kind, mal_id):
+    """The pictures chosen for a title, [] if it shows its standard ones."""
+    if kind == 'poster':  # a single one; the picker stores its address as it is
+        url = get_selection('poster', mal_id)
+        return [url.replace(' ', '%20')] if url else []
+    return get_selections(kind, mal_id)
+
+
+def poster_of(mal_id, usual):
+    """The poster chosen for a title, or its usual one."""
+    return next(iter(chosen('poster', mal_id)), usual) if mal_id else usual
+
+
+
 def get_selection(kind, mal_id, mal_ids=None, selections=None):
     """The URL chosen for a show (kind is 'fanart' or 'poster'), or ''."""
     if mal_ids is None:
@@ -202,21 +255,12 @@ def get_selection(kind, mal_id, mal_ids=None, selections=None):
 
 
 def set_selection(kind, mal_id, url):
-    mal_ids = control.getStringList(f'{kind}.mal_ids')
-    selections = control.getStringList(f'{kind}.selections')
-    try:
-        index = mal_ids.index(str(mal_id))
-        while len(selections) <= index:
-            selections.append('')
-        selections[index] = url
-    except ValueError:
-        # Keep both lists aligned, so the new entry can't land in another show's slot.
-        del selections[len(mal_ids):]
-        selections.extend([''] * (len(mal_ids) - len(selections)))
-        mal_ids.append(str(mal_id))
-        selections.append(url)
-    control.setStringList(f'{kind}.mal_ids', mal_ids)
-    control.setStringList(f'{kind}.selections', selections)
+    # Shows without a selection aren't kept, and both lists always have the same length
+    stored = dict(zip(control.getStringList(f'{kind}.mal_ids'), control.getStringList(f'{kind}.selections')))
+    stored[str(mal_id)] = url
+    stored = {number: chosen for number, chosen in stored.items() if chosen}
+    control.setStringList(f'{kind}.mal_ids', list(stored))
+    control.setStringList(f'{kind}.selections', list(stored.values()))
 
 
 def encode_selections(urls):

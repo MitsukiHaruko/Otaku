@@ -6,6 +6,11 @@ baseUrl = "https://webservice.fanart.tv/v3"
 lang = ['en', 'ja', '']
 headers = {'Api-Key': api_key}
 language = ["ja", 'en'][control.getInt("titlelanguage")]
+# What the posters and backgrounds are called there, and the size it asks for
+PICTURES = {
+    'movies': {'poster': {'movieposter': (1000, 1426)}, 'fanart': {'movie4kbackground': (3840, 2160), 'moviebackground': (1920, 1080)}},
+    'tv': {'poster': {'seasonposter': (1000, 1426), 'tvposter': (1000, 1426)}, 'fanart': {'show4kbackground': (3840, 2160), 'showbackground': (1920, 1080)}},
+}
 
 
 def getArt(meta_ids, mtype, limit=None):
@@ -73,3 +78,19 @@ def getArt(meta_ids, mtype, limit=None):
                         logos.append(logo)
                 art['clearlogo'] = logos
     return art
+def pictures(meta_ids, mtype, season=None):
+    """Every poster and background of a title (see artwork_sources.pictures): those of its season first, then the most liked ones.
+    None if Fanart.tv couldn't be asked."""
+    number = meta_ids.get('themoviedb_id' if mtype == 'movies' else 'thetvdb_id')
+    response = client.get(f'{baseUrl}/{mtype}/{number}', headers=headers, timeout=10)
+    if not response and response.status_code != 404:
+        return None
+    known, found = control.safe_json(response), {}
+    for kind, names in PICTURES[mtype].items():
+        found[kind] = [{'url': item['url'], 'width': width, 'height': height, 'language': (item.get('lang') or '').replace('00', 'none')}
+                       for name, (width, height) in names.items()
+                       for item in sorted(known.get(name) or [], key=lambda item: -control.safe_call(int, item.get('likes'), default=0))
+                       if item.get('url') and (name != 'seasonposter' or str(item.get('season')) == str(season))]
+    return found
+
+

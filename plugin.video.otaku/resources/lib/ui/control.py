@@ -31,6 +31,8 @@ import pickle
 import re
 import shutil
 import threading
+import unicodedata
+import zlib
 
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -354,6 +356,9 @@ def setNumber(settingid, value):
 def setStringList(settingid, value):
     """Set setting as list of strings"""
     settings.setStringList(settingid, value)
+    cache = f'{ADDON_ID}_{settingid}'
+    if homeWindow.getProperty(cache):  # the service renews it only after a moment: too late if it is read again at once
+        homeWindow.setProperty(cache, json.dumps(value))
 
 
 def setBoolList(settingid, value):
@@ -431,6 +436,8 @@ def lang(x):
 
 def addon_url(url):
     return f"plugin://{ADDON_ID}/{url}"
+
+
 def folder_path():
     """Plugin path of the list that is open, without parameters and trailing slash."""
     return xbmc.getInfoLabel('Container.FolderPath').split('?')[0].rstrip('/')
@@ -660,58 +667,34 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
         artwork_fanart_enabled = bulk_prefs['artwork_fanart_enabled']
         fanart_select_enabled = bulk_prefs['fanart_select_enabled']
         artwork_clearlogo_enabled = bulk_prefs['artwork_clearlogo_enabled']
-        fanart_mal_ids = bulk_prefs.get('fanart_mal_ids')
-        fanart_selections = bulk_prefs.get('fanart_selections')
+        chosen = bulk_prefs['chosen']
     else:
         artwork_fanart_enabled = getBool('artwork.fanart')
-        fanart_select_enabled = getBool('context.otaku.fanartselect')
         artwork_clearlogo_enabled = getBool('artwork.clearlogo')
-        fanart_mal_ids = None
-        fanart_selections = None
+        chosen = _chosen_artwork()
+    mal_id = str((info or {}).get('UniqueIDs', {}).get('mal_id') or '')
+    chosen_poster, chosen_fanart = (chosen[kind].get(mal_id, '') for kind in ('poster', 'fanart'))
+    if chosen_poster or chosen_fanart:
+        # For skins that keep a copy of a list: another value when something else has been chosen for the title
+        liz.setProperty('artwork', f'{zlib.crc32(f"{chosen_poster} {chosen_fanart}".encode()):08x}')
 
-    if not art.get('fanart') or not artwork_fanart_enabled:
+    backgrounds = []
+    if not (chosen_fanart or art.get('fanart')) or not artwork_fanart_enabled:
         art['fanart'] = OTAKU_FANART
-    else:
-        if isinstance(art['fanart'], list):
-            if fanart_select_enabled:
-                if info.get('UniqueIDs', {}).get('mal_id'):
-                    mal_id = str(info["UniqueIDs"]["mal_id"])
-
-                    # Check cache first
-                    cache_key = f"fanart_{mal_id}"
-                    if cache_key in _artwork_cache:
-                        art['fanart'] = _artwork_cache[cache_key]
-                    else:
-                        if fanart_mal_ids is not None:
-                            mal_ids = fanart_mal_ids
-                            fanart_selections_list = fanart_selections or []
-                        else:
-                            mal_ids = getStringList('fanart.mal_ids')
-                            fanart_selections_list = getStringList('fanart.selections')
-
-                        fanart_select = ''
-                        try:
-                            index = mal_ids.index(mal_id)
-                            fanart_select = fanart_selections_list[index] if index < len(fanart_selections_list) else ''
-                        except (ValueError, IndexError):
-                            pass
-
-                        from resources.lib.ui.artwork_sources import pick_selected
-                        selected = pick_selected(fanart_select, art['fanart'])
-                        _artwork_cache[cache_key] = selected
-                        art['fanart'] = selected
-                else:
-                    art['fanart'] = OTAKU_FANART
-            else:
-                # Use cached random selection if available
-                cache_key = f"fanart_{url}"
-                if cache_key in _artwork_cache:
-                    art['fanart'] = _artwork_cache[cache_key]
-                else:
-                    selected = random.choice(art['fanart'])
-                    _artwork_cache[cache_key] = selected
-                    art['fanart'] = selected
-        # If fanart is already a string (pre-selected), use it directly
+    elif chosen_fanart or isinstance(art['fanart'], list):
+        backgrounds = chosen_fanart.split() or art['fanart']
+        banner_prefs = bulk_prefs or _banner_prefs()
+        if (isfolder or (url or '').startswith('play_movie/')) and not banner_prefs.get('title_page'):
+            # For skins that open the title page on the banner it will show: that of the next episode to watch
+            # (watchlist rows carry the number watched in their url)
+            watched = re.match(r'watchlist_to_ep/\d+/(\d+)', url or '')
+            liz.setProperty('nextfanart', _next_banner(backgrounds, int(watched.group(1)) if watched else 0, banner_prefs))
+        backgrounds = _arrange_backgrounds(backgrounds, url, info, banner_prefs, bool(chosen_fanart))
+        art['fanart'] = backgrounds[0] if backgrounds else OTAKU_FANART
+    # If fanart is already a string (pre-selected), use it directly
+    # The others as fanart1, fanart2, ... for skins that cycle the backgrounds of the selected title
+    for number, url_extra in enumerate(backgrounds[1:], 1):
+        art[f'fanart{number}'] = url_extra
 
     # Check new artwork.clearlogo setting (inverted logic from old clearlogo_disable)
     if not artwork_clearlogo_enabled or not art.get('clearlogo'):
@@ -719,7 +702,12 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
         art.pop('clearlogo', None)
     # If clearlogo is already a string (pre-selected), use it directly
     # No need for random.choice() since get_meta.py pre-selects it
-    _apply_poster_selection(art, info, isplayable, bulk_prefs)
+    if chosen_poster:
+        art['poster'] = chosen_poster
+        if not isplayable:
+            # Show rows: the thumbnail is the poster too.
+            art['thumb'] = chosen_poster
+            art['icon'] = chosen_poster
     # Some Fanart.tv file names contain spaces, which Kodi can't load unescaped
     for key, value in art.items():
         if isinstance(value, str) and value.startswith('http') and ' ' in value:
@@ -731,27 +719,39 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
     return u, liz, isfolder if bulk_add else xbmcplugin.addDirectoryItem(HANDLE, u, liz, isfolder)
 
 
-def _apply_poster_selection(art, info, isplayable, bulk_prefs):
-    """Use the poster the user picked with Select Poster for this show, if any."""
-    mal_id = (info or {}).get('UniqueIDs', {}).get('mal_id')
-    if not mal_id:
-        return
-    if bulk_prefs is not None:
-        if 'poster_mal_ids' not in bulk_prefs:
-            return
-        mal_ids, selections = bulk_prefs['poster_mal_ids'], bulk_prefs['poster_selections']
-    elif getBool('context.otaku.posterselect'):
-        mal_ids, selections = getStringList('poster.mal_ids'), getStringList('poster.selections')
-    else:
-        return
-    from resources.lib.ui.artwork_sources import get_selection
-    selected = get_selection('poster', mal_id, mal_ids, selections)
-    if selected:
-        art['poster'] = selected
-        if not isplayable:
-            # Show rows: the thumbnail is the poster too.
-            art['thumb'] = selected
-            art['icon'] = selected
+def _chosen_artwork():
+    """What was chosen for titles to show (artwork_sources.choose): {kind: {MAL id: an address, or several with spaces between}}"""
+    return {kind: dict(zip(getStringList(f'{kind}.mal_ids'), getStringList(f'{kind}.selections'))) for kind in ('poster', 'fanart')}
+
+
+def _banner_prefs():
+    return {
+        'banner_cycle': getInt('banner.cycle.count') if getBool('banner.cycle') else 1,
+        'banner_per_episode': getBool('banner.per.episode'),
+    }
+
+
+def _arrange_backgrounds(backgrounds, url, info, prefs, chosen=False):
+    """The backgrounds an item gets: the one to show, followed by those to cycle through: as many as the settings say, but all of
+    them if they were chosen for the title (artwork_sources.choose)."""
+    backgrounds = list(dict.fromkeys(filter(None, backgrounds)))
+    if not backgrounds:
+        return []
+    start = 0
+    if prefs.get('title_page'):
+        if prefs['banner_per_episode']:
+            # Only this one: TMDb Helper shuffles what it cycles through, so the episode's own banner wouldn't come first
+            return [backgrounds[max(safe_call(int, (info or {}).get('episode'), default=1) - 1, 0) % len(backgrounds)]]
+    elif prefs['banner_cycle'] > 1:
+        start = _artwork_cache.setdefault(f'fanart_{url}', random.randrange(len(backgrounds))) % len(backgrounds)
+    most = len(backgrounds) if chosen and prefs['banner_cycle'] > 1 else prefs['banner_cycle']
+    return (backgrounds[start:] + backgrounds[:start])[:most]
+
+
+def _next_banner(backgrounds, watched, prefs):
+    """The banner the title page gives the first episode after *watched*."""
+    found = _arrange_backgrounds(backgrounds, '', {'episode': watched + 1}, {**prefs, 'title_page': True})
+    return found[0].replace(' ', '%20') if found else ''
 
 
 def item_looks_like_next_page_row(item):
@@ -1030,7 +1030,9 @@ def draw_items(video_data, content_type='', title_page=False, about=None, more=N
                 xbmc.sleep(80)
                 continue
             current_window = xbmcgui.Window(window)
-            active_id = current_window.getFocusId()
+            # Opened from another title page, what was clicked there may still have the focus: skins can name the page's list
+            named = title_page and current_window.getProperty('kaleido.list')
+            active_id = int(named) if named and xbmc.getCondVisibility(f'Control.IsVisible({named})') else current_window.getFocusId()
             if not active_id:
                 xbmc.sleep(80)
                 continue
@@ -1052,6 +1054,13 @@ def draw_items(video_data, content_type='', title_page=False, about=None, more=N
             xbmc.sleep(50)
             xbmc.executebuiltin(f'Control.SetFocus({active_id}, {target_index})')
             break
+def _remember_next_banner(list_id, index, watched):
+    """Keeps the banner of the open title page's next episode for the skin: after an episode, the watchlist row the
+    title is opened from is behind for a while."""
+    title = re.search(r'/(?:animes|watchlist_to_ep)/(\d+)', folder_path())
+    fanart, = info_labels(f'Container({list_id}).ListItemAbsolute({index}).Art(fanart)')
+    if title and fanart:
+        homeWindow.setProperty(f'kaleido.next.{title.group(1)}', f'{watched} {fanart}')
 
 
 def _dir_list_item_worker(item, bulk_add, bulk_prefs):
@@ -1062,20 +1071,14 @@ def _dir_list_item_worker(item, bulk_add, bulk_prefs):
     )
 
 
-def bulk_dir_list(video_data, bulk_add=True):
-    artwork_fanart_enabled = getBool('artwork.fanart')
-    fanart_select_enabled = getBool('context.otaku.fanartselect')
+def bulk_dir_list(video_data, bulk_add=True, title_page=False):
     bulk_prefs = {
-        'artwork_fanart_enabled': artwork_fanart_enabled,
-        'fanart_select_enabled': fanart_select_enabled,
+        'artwork_fanart_enabled': getBool('artwork.fanart'),
         'artwork_clearlogo_enabled': getBool('artwork.clearlogo'),
+        'title_page': title_page,
+        **_banner_prefs(),
+        'chosen': _chosen_artwork(),  # whether or not the menu entries to choose it with are shown
     }
-    if artwork_fanart_enabled and fanart_select_enabled:
-        bulk_prefs['fanart_mal_ids'] = getStringList('fanart.mal_ids')
-        bulk_prefs['fanart_selections'] = getStringList('fanart.selections')
-    if getBool('context.otaku.posterselect'):
-        bulk_prefs['poster_mal_ids'] = getStringList('poster.mal_ids')
-        bulk_prefs['poster_selections'] = getStringList('poster.selections')
     mapfunc = partial(_dir_list_item_worker, bulk_add=bulk_add, bulk_prefs=bulk_prefs)
     with ThreadPoolExecutor(max_workers=max_threads) as executor:
         list_items = list(executor.map(mapfunc, filter(None, video_data)))

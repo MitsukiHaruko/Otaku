@@ -346,7 +346,7 @@ class Resolver(BaseWindow):
                 'tvshow.poster': self.params.get('tvshow.poster') or self.params.get('poster') or '',
             }
         else:
-            fanart = self.image.get('fanart')
+            fanart = artwork_sources.chosen('fanart', self.mal_id) or self.image.get('fanart')
             if isinstance(fanart, list) and fanart:
                 fanart = fanart[0]
             return {
@@ -357,7 +357,7 @@ class Resolver(BaseWindow):
                 'banner': self.image.get('banner') or '',
                 'clearart': self.image.get('clearart') or '',
                 'clearlogo': self.image.get('clearlogo') or '',
-                'tvshow.poster': self.image.get('poster') or self.params.get('poster') or '',
+                'tvshow.poster': artwork_sources.poster_of(self.mal_id, self.image.get('poster')) or self.params.get('poster') or '',
             }
 
     def resolve_source(self, api, source):

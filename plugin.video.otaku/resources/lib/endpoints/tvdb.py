@@ -38,6 +38,28 @@ def searchByTitle(title, mtype):
     return None
 
 
+def pictures(meta_ids, mtype, season=None):
+    """Every poster and background of a title (see artwork_sources.pictures), the best rated ones first. None if TVDB couldn't be asked.
+    The posters of the seasons are left out: only by asking again could it be told which season each belongs to."""
+    token = get_auth_token()
+    address = f"{baseUrl}/{'movies' if mtype == 'movies' else 'series'}/{meta_ids.get('thetvdb_id')}/artworks"
+    response = client.get(address, headers={'Authorization': f'Bearer {token}'}, timeout=10) if token else None
+    if not response and (response is None or response.status_code != 404):
+        return None
+    known = control.safe_json(response).get('data') or {}
+    known = (known.get('artworks') if isinstance(known, dict) else known) or []
+    found = {'poster': [], 'fanart': []}
+    for item in sorted(known, key=lambda item: -(item.get('score') or 0)):
+        kind = {2: 'poster', 14: 'poster', 3: 'fanart', 15: 'fanart'}.get(item.get('type'))  # see getArt
+        if kind and item.get('image'):
+            language = item.get('language') or ''
+            found[kind].append({
+                'url': item['image'] if item['image'].startswith('http') else f"https://artworks.thetvdb.com{item['image']}",
+                'width': item.get('width') or 0, 'height': item.get('height') or 0,
+                'language': language and (control.xbmc.convertLanguage(language, control.xbmc.ISO_639_1) or language)})
+    return found
+
+
 def getArt(meta_ids, mtype, limit=None):
     """Get artwork from TVDB API v4"""
     art = {}
