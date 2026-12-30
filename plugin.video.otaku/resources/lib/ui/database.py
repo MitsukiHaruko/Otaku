@@ -255,6 +255,33 @@ def is_cached(function, duration, *args, **kwargs):
     return bool(row) and is_cache_valid(row['date'], duration)
 
 
+def warm(function, duration, *args, **kwargs):
+    """Fill the cache ahead of time for a later get() with the same arguments.
+
+    Empty results aren't stored, so the later call looks again. Returns True if something was stored.
+    """
+    return warm_result(function, duration, *args, **kwargs)[0]
+
+
+def warm_result(function, duration, *args, **kwargs):
+    """warm() that also hands back the result: (stored, result), the result cached or fresh."""
+    key = _hash_function(function, args, kwargs)
+    if 'key' in kwargs:
+        key += kwargs.pop('key')
+    row = cache_get(key)
+    if row and is_cache_valid(row['date'], duration):
+        try:
+            return False, decode(row['value'])
+        except Exception:
+            pass  # corrupt: search again
+    result = function(*args, **kwargs)
+    if not result or (isinstance(result, dict) and not any(result.values())):
+        return False, result
+    try:
+        _cache_write(key, encode(result))
+    except ValueError:
+        _cache_write(key, repr(result))
+    return True, result
 
 
 def remove(function, *args, **kwargs):

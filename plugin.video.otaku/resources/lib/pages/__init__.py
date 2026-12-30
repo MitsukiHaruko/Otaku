@@ -74,6 +74,43 @@ def getSourcesHelper(actionArgs):
     return sources_window.doModal()
 
 
+def prefetch(args, only=None, found=None):
+    """Search all enabled providers (or only those in `only`) without a window, so the next real search
+    finds its results cached. Adds the torrent and debrid hoster sources found to the list `found`.
+
+    The arguments of every call have to match the ones in the Sources workers below.
+    """
+    mal_id, episode, media_type = args['mal_id'], args['episode'], args['media_type']
+    call_args = (args['query'], mal_id, episode, args['status'], media_type, args['season'], args['part'], args['hints'])
+
+    def wanted(provider):
+        return only is None or provider in only
+
+    searches = []
+    if any(control.enabled_debrid().values()):
+        searches += [(mod, key, call_args, 'torrent_full') for pid, (mod, key) in _TORRENT_MODULES.items()
+                     if wanted(pid) and control.getBool(f'provider.{pid}')]
+    searches += [(mod, key, call_args, merge) for pid, (mod, key, enabled, merge) in _HOSTER_MODULES.items()
+                 if wanted(pid) and enabled()]
+    for pid, mod, key, _, needs_media_type in _EMBED_MODULES:
+        if wanted(pid) and control.getBool(f'provider.{pid}'):
+            searches.append((mod, key, (mal_id, episode, media_type) if needs_media_type else (mal_id, episode), None))
+
+    def search(item):
+        mod, key, search_args, merge = item
+        try:
+            stored, result = database.warm_result(mod.Sources().get_sources, 8, *search_args, key=key)
+        except Exception as e:
+            control.log(f'Searching ahead failed for {key}: {e}', 'warning')
+            return False
+        if found is not None and merge and isinstance(result, dict):
+            found.extend(result.get('cached', []) + (result.get('uncached', []) if merge == 'torrent_full' else []))
+        return stored
+
+    if not searches:
+        return 0
+    with ThreadPoolExecutor(max_workers=len(searches)) as executor:
+        return sum(executor.map(search, searches))
 
 
 class Sources(GetSources):

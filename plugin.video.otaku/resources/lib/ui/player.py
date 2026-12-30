@@ -10,6 +10,7 @@ PlayerDialogs    - Skip intro / skip outro / playing-next dialog display
 Monitor          - Playback error detection with grace period
 """
 
+import threading
 import time
 import xbmc
 import xbmcgui
@@ -21,20 +22,25 @@ from resources.lib.ui import control, database, source_utils
 from resources.lib.endpoints import aniskip, anime_skip
 from resources.lib import indexers
 from resources.lib.windows.base_window import close_playback_windows
+from resources.lib.windows import play_next_curtain
 
 
-def _lang3(code):
-    """Kodi reports track languages as 'jpn' or, in newer versions, 'ja' / 'ja-JP': compare
-    them as ISO 639-2 ('jpn') so the preferred audio and subtitle settings keep matching."""
-    code = (code or '').strip()
-    for c in (code, code.split('-')[0].split('_')[0]):
-        try:
-            got = xbmc.convertLanguage(c, xbmc.ISO_639_2)
-        except Exception:
-            got = ''
-        if got:
-            return got
-    return code
+_QUIET_END = 3  # seconds before the end in which the player's position isn't asked any more
+
+
+def _play_next_bar():
+    """Next episode offered in a bar over the menu after the episode (JellyCon), not during it.
+    "Enable Playing Next Dialog" switches both off: then neither the dialog nor the bar is shown."""
+    return control.getBool('smartplay.playingnextdialog') and control.getInt('playingnext.style') == 1
+
+
+def _plays_on():
+    """The next episode starts by itself when this one ends, as a playlist: after the Playing Next dialog, which has asked
+    before the end. Without a dialog or a bar only if that is wanted: else you are back in the menu, at the next episode"""
+    if control.getBool('smartplay.playingnextdialog'):
+        return control.getInt('playingnext.style') != 1
+    return control.getBool('playingnext.auto')
+
 
 playList = control.playList
 player = xbmc.Player
@@ -63,6 +69,11 @@ class WatchlistPlayer(player):
         self._skip_processed = False
 
         self.total_time = None
+        self.ended = 0  # when Kodi said playback ended or stopped; the player isn't asked anything after that
+        self._offer_thread = None
+        self.played_to_end = False  # Kodi said the episode played to its end (not stopped)
+        self._offer_lock = threading.Lock()
+        self._offered = False  # the bar is offered once, by Kodi's ended message or after the playback check
         self.delay_time = control.getInt('skipintro.delay')
         self.skipintro_aniskip_enable = control.getBool('skipintro.aniskip.enable')
         self.skipintro_aniskip_auto = control.getBool('skipintro.aniskip.auto')
@@ -130,7 +141,6 @@ class WatchlistPlayer(player):
 
     def onPlayBackStopped(self):
         close_playback_windows()
-        control.closeBusyDialog()
         playList.clear()
         if self.context and self.path:
             if 10 < self.getWatchedPercent() < 90:
@@ -186,6 +196,23 @@ class WatchlistPlayer(player):
             listitem.addContextMenuItems(context_menu)
 
             control.playList.add(url=url, listitem=listitem)
+    def _search_next_episode(self):
+        """Once this episode is under way, search the sources of the next one in a run of its own."""
+        start = min(300, self.total_time / 3)
+
+        def _wait():
+            try:
+                playing_file = self.getPlayingFile()
+                while self.isPlaying() and self.getPlayingFile() == playing_file:
+                    if self.getTime() >= start:
+                        control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/prefetch_sources/{self.mal_id}/{int(self.episode) + 1})')
+                        return
+                    xbmc.sleep(5000)
+            except RuntimeError:
+                pass  # playback stopped
+
+        import threading
+        threading.Thread(target=_wait, daemon=True).start()
 
     def getWatchedPercent(self):
         return (self.current_time / self.total_time) * 100 if self.total_time != 0 else 0
@@ -267,8 +294,12 @@ class WatchlistPlayer(player):
 
         # Handle different media types
         if self.episodes:
-            # Handle playlist building if needed
-            if self.media_type == 'episode' and playList.size() == 1:
+            if self._watchlist_update and control.getBool('smartplay.prefetch'):
+                self._search_next_episode()
+
+            # Handle playlist building if needed. Else the episode ends and Kodi goes back to the menu, where the
+            # Play Next bar offers the next one, like JellyCon
+            if self.media_type == 'episode' and playList.size() == 1 and _plays_on():
                 self.build_playlist()
 
             # Wait for embed / AniSkip / AnimeSkip, then ffprobe chapters as last fallback
@@ -289,14 +320,125 @@ class WatchlistPlayer(player):
         else:
             self.onWatchedPercent()
 
-        # Optimized playback monitoring with longer sleep intervals
-        while self.isPlaying():
-            self.current_time = int(self.getTime())
-            xbmc.sleep(10000)  # Reduced frequency from 5s to 10s
+        # Playback monitoring; the position is kept for the Play Next bar and the resume point. Kodi's
+        # "ended" message stops it at once: asking the player while it closes a stream can take seconds.
+        # The position isn't asked in the last seconds: while Kodi closes the stream at the end, getTime() can
+        # block for seconds, and Kodi's ended message only arrives once Otaku is back in xbmc.sleep.
+        quiet_since = 0
+        position, read_at = float(self.current_time), time.time()  # exact position, for the curtain
+        curtain = not (self.episodes and self.total_time and _play_next_bar())  # True: none wanted / shown
+        while not self.ended and self._still_playing():
+            left = self.total_time - self.current_time if self.total_time else _QUIET_END + 1
+            if left > _QUIET_END or (quiet_since and time.time() - quiet_since > 8):  # 8 s: paused or seeked back
+                try:
+                    position, read_at = self.getTime(), time.time()
+                    self.current_time = int(position)
+                except RuntimeError:
+                    break  # stopped between the check and the call
+                quiet_since = 0
+            elif not quiet_since:
+                quiet_since = time.time()
+            for _ in range(4):
+                if self.ended:
+                    break
+                if not curtain and quiet_since and time.time() >= read_at + self.total_time - position - play_next_curtain.LEAD:
+                    curtain = self._show_curtain()
+                    if not curtain:
+                        position, read_at = float(self.current_time), time.time()  # seeked: try again later
+                xbmc.sleep(250)  # Kodi's messages (onPlayBackEnded) are handled while sleeping
 
+        ended = time.time()
         # Cleanup
         if self._monitor:
             del self._monitor
+
+        with self._offer_lock:
+            offered, self._offered = self._offered, True
+        if self._offer_thread:
+            self._offer_thread.join()  # the bar was offered as soon as Kodi said the episode ended
+        elif not offered and self.episodes and _play_next_bar():
+            self._offer_next_episode(ended)
+
+    def _offer_soon(self):
+        """Offer the bar right when Kodi says the episode ended: the playback check can be stuck for seconds in
+        a player call while Kodi closes the stream."""
+        if not self.total_time or not getattr(self, 'episodes', None) or not _play_next_bar():
+            return
+        with self._offer_lock:
+            if self._offered:
+                return
+            self._offered = True
+            self._offer_thread = threading.Thread(target=self._offer_next_episode, args=(self.ended,), daemon=True)
+            self._offer_thread.start()
+
+    def _show_curtain(self):
+        """Just before the end (the stream isn't closing yet, so asking the player is quick): check the position is
+        really there, then fade in the curtain over the change back to the menu. False: not now (seeked back);
+        True: shown, or not wanted (paused)."""
+        try:
+            position = self.getTime()
+        except RuntimeError:
+            return True
+        if self.total_time - position > play_next_curtain.LEAD + 0.5:
+            self.current_time = int(position)
+            return False
+        if xbmc.getCondVisibility('Player.Paused'):
+            return True
+        play_next_curtain.show(control.ADDON_PATH, lambda: self.ended)
+        return True
+
+    def _still_playing(self):
+        started = time.time()
+        playing = self.isPlaying()
+        if time.time() - started > 0.5:
+            control.log(f'Player: isPlaying took {time.time() - started:.1f} s', 'info')
+        return playing
+
+    def _offer_next_episode(self, ended=None):
+        """JellyCon's way: once the episode has stopped after it was watched (at its end, or stopped by the
+        user past the watched percentage), offer the next one in a bar over the menu."""
+        # Played to its end counts as watched: the position read last can be old (a dialog was open, the last
+        # seconds aren't read)
+        if not self.total_time or (self.current_time * 100 / self.total_time < self.update_percent
+                                   and not self.played_to_end):
+            return
+        next_episode = int(self.episode) + 1
+        episode = database.get_episode(self.mal_id, next_episode)
+        if not episode:
+            return
+        info = pickle.loads(episode['kodi_meta']).get('info', {})
+        aired = str(info.get('aired') or '')[:10]
+        if aired and aired > time.strftime('%Y-%m-%d'):
+            return  # not out yet
+        # Kodi said the episode ended: it is on its way back to the menu, and doModal() shows the bar once the menu
+        # is ready. Nothing is asked before: xbmc.getInfoLabel / getCondVisibility / xbmcgui.getCurrentWindowId
+        # keep Python's lock while they wait for the screen, and the screen is waiting for the plugin that
+        # lists the menu again, which needs that lock (the bar came 3 s late, the menu stayed blank).
+        monitor = xbmc.Monitor()
+        for _ in range(0 if self.ended else 40):  # without Kodi's message: wait until it is back in the menu
+            if not self._still_playing() and xbmcgui.getCurrentWindowId() != 12005:
+                break
+            if monitor.waitForAbort(0.25):
+                return
+        if not self.ended and self._still_playing():
+            return  # something else is playing now
+        menu = time.time()
+        from resources.lib.windows.play_next_bar import PlayNextBar
+        bar = PlayNextBar('play_next_bar.xml', control.ADDON_PATH, actionArgs={
+            'show_title': info.get('tvshowtitle') or '',
+            'episode': next_episode,
+            'episode_title': info.get('title') or '',
+        })
+        if ended:
+            control.log(f'Play Next bar: menu back {menu - ended:.1f} s and bar made {time.time() - ended:.1f} s '
+                        f'after Kodi said the episode ended', 'info')
+        bar.doModal()
+        control.homeWindow.clearProperty('otaku.playnextbar.open')  # also if the bar was closed by Kodi itself
+        if bar.play_called:
+            control.execute(f'RunPlugin(plugin://{control.ADDON_ID}/play/{self.mal_id}/{next_episode}?from_bar=true)')
+        else:
+            control.execute('Container.Refresh')  # like JellyCon: watched marks and rows up to date
+        del bar
 
     # ── Skip Intro / Outro / Playing Next ──────────────────────────────
 
@@ -338,16 +480,19 @@ class WatchlistPlayer(player):
     def _handle_outro_and_playing_next(self):
         """Handle outro skip and playing next functionality with fallbacks - optimized"""
         # Get user's playing next setting
-        playnext_enabled = control.getBool('smartplay.playingnextdialog')
+        # The Play Next bar comes after the episode; no Playing Next dialog before its end then
+        playnext_enabled = control.getBool('smartplay.playingnextdialog') and not _play_next_bar()
         playnext_time = control.getInt('playingnext.time') if playnext_enabled else 0
 
         # Proceed if: playnext is enabled OR outro auto-skip is enabled
-        if not (playnext_time > 0 or self.skipoutro_aniskip_auto):
-            return
+        if not (playnext_time > 0 or (self.skipoutro_aniskip_auto and self.skipoutro_aniskip)):
+            return  # nothing to do before the end (no dialog, no outro to skip)
 
         while self.isPlaying():
             self.current_time = int(self.getTime())
             time_remaining = self.total_time - self.current_time
+            if playnext_time <= 0 and time_remaining <= _QUIET_END:
+                break  # outro not reached any more; leave the end to the playback check (see _QUIET_END)
 
             # Handle auto skip outro (only if we have aniskip data)
             if self.skipoutro_aniskip_auto and self.skipoutro_aniskip and self.current_time >= self.skipoutro_start and self.skipoutro_start > 0:
@@ -366,7 +511,10 @@ class WatchlistPlayer(player):
                     PlayerDialogs().display_dialog(False, 0)
                 break
 
-            xbmc.sleep(5000)  # Check every 5 seconds
+            for _ in range(5):  # check every 5 seconds, but notice the end at once (the Play Next bar waits on it)
+                if not self.isPlaying():
+                    break
+                xbmc.sleep(1000)
 
     def _should_show_dialog(self, time_remaining, playnext_time):
         """Determine if we should show a dialog - simplified"""
@@ -375,162 +523,6 @@ class WatchlistPlayer(player):
         elif not self.skipoutro_aniskip and playnext_time > 0:
             return time_remaining <= playnext_time
         return False
-
-    # ── Audio & Subtitle Setup ────────────────────────────────────────
-
-    def setup_audio_and_subtitles(self):
-        """Handle audio and subtitle setup"""
-        # This contains your existing audio/subtitle setup code from keepAlive
-        if not control.getBool('general.kodi_language'):
-            query = {
-                'jsonrpc': '2.0',
-                "method": "Player.GetProperties",
-                "params": {
-                    "playerid": 1,
-                    "properties": ["subtitles", "audiostreams"]
-                },
-                "id": 1
-            }
-
-            audios = ['jpn', 'eng']
-
-            subtitles = [
-                "none", "eng", "jpn", "spa", "fre", "ger",
-                "ita", "dut", "rus", "por", "kor", "chi",
-                "ara", "hin", "tur", "pol", "swe", "nor",
-                "dan", "fin"
-            ]
-
-            types = [
-                "isdefault", "isforced", "isimpaired"
-            ]
-
-            keywords = {
-                1: 'dialogue',
-                2: ['signs', 'songs'],
-                3: control.getSetting('subtitles.customkeyword')
-            }
-
-            response = control.jsonrpc(query)
-
-            if 'result' in response:
-                player_properties = response['result']
-                audio_streams = player_properties.get('audiostreams', [])
-                subtitle_streams = player_properties.get('subtitles', [])
-            else:
-                audio_streams = []
-                subtitle_streams = []
-
-            preferred_audio_streams = audios[self.preferred_audio]
-            preferred_subtitle_lang = subtitles[self.preferred_subtitle_setting]
-            preffeded_subtitle_type = types[self.preferred_subtitle_type]
-            preffeded_subtitle_keyword = keywords[self.preferred_subtitle_keyword]
-
-            # Set preferred audio stream
-            for stream in audio_streams:
-                if _lang3(stream['language']) == preferred_audio_streams:
-                    self.setAudioStream(stream['index'])
-                    break
-            else:
-                # If no preferred audio stream is found, set to the default audio stream
-                for stream in audio_streams:
-                    if stream.get('isdefault', False):
-                        self.setAudioStream(stream['index'])
-                        break
-                else:
-                    # If no default audio stream is found, set to the first available audio stream
-                    self.setAudioStream(audio_streams[0]['index'])
-
-            # Set preferred subtitle stream
-            subtitle_int = None
-
-            # Lowercase preferred keyword(s) like sub_name_lower
-            if isinstance(preffeded_subtitle_keyword, list):
-                preffeded_subtitle_keyword = [kw.lower() for kw in preffeded_subtitle_keyword if isinstance(kw, str)]
-            elif isinstance(preffeded_subtitle_keyword, str):
-                preffeded_subtitle_keyword = preffeded_subtitle_keyword.lower()
-
-            # Type and Keyword filtering
-            if control.getBool('general.subtitles.keyword') or control.getBool('general.subtitles.type'):
-                for index, sub in enumerate(subtitle_streams):
-
-                    # Check for type match
-                    if control.getBool('general.subtitles.type'):
-                        if _lang3(sub['language']) == preferred_subtitle_lang:
-                            if sub[preffeded_subtitle_type]:
-                                subtitle_int = index
-                                break
-
-                    # Check for keyword match
-                    if control.getBool('general.subtitles.keyword'):
-                        if _lang3(sub['language']) == preferred_subtitle_lang:
-                            sub_name_lower = sub['name'].lower()
-                            if isinstance(preffeded_subtitle_keyword, list):
-                                if any(kw in sub_name_lower for kw in preffeded_subtitle_keyword):
-                                    subtitle_int = index
-                                    break
-                            elif preffeded_subtitle_keyword and preffeded_subtitle_keyword in sub_name_lower:
-                                subtitle_int = index
-                                break
-
-                # fallback to first of preferred language if no type or keyword match
-                if subtitle_int is None:
-                    for index, sub in enumerate(subtitle_streams):
-                        if _lang3(sub['language']) == preferred_subtitle_lang:
-                            subtitle_int = index
-                            break
-            else:
-                # No type filter or keyword filter, just check for preferred language
-                for index, sub in enumerate(subtitle_streams):
-                    if _lang3(sub['language']) == preferred_subtitle_lang:
-                        subtitle_int = index
-                        break
-
-            if subtitle_int is None:
-                # default-subtitle fallback
-                for index, sub in enumerate(subtitle_streams):
-                    if sub.get('isdefault', False):
-                        subtitle_int = index
-                        break
-                else:
-                    # If no default subtitle stream is found, set to the first available subtitle stream
-                    subtitle_int = 0
-
-            if subtitle_int is not None:
-                self.setSubtitleStream(subtitle_int)
-
-            # Enable and Disable Subtitles based on audio streams
-            if len(audio_streams) == 1:
-                if "jpn" not in audio_streams:
-                    if control.getBool('general.dubsubtitles'):
-                        if preferred_subtitle_lang == "none":
-                            self.showSubtitles(False)
-                        else:
-                            self.showSubtitles(True)
-                    else:
-                        self.showSubtitles(False)
-
-                if "eng" not in audio_streams:
-                    if preferred_subtitle_lang == "none":
-                        self.showSubtitles(False)
-                    else:
-                        self.showSubtitles(True)
-
-            if len(audio_streams) > 1:
-                if preferred_audio_streams == "eng":
-                    if control.getBool('general.dubsubtitles'):
-                        if preferred_subtitle_lang == "none":
-                            self.showSubtitles(False)
-                        else:
-                            self.showSubtitles(True)
-                    else:
-                        self.showSubtitles(False)
-
-                if preferred_audio_streams == "jpn":
-                    if preferred_subtitle_lang == "none":
-                        self.showSubtitles(False)
-                    else:
-                        self.showSubtitles(True)
 
     # ── Skip Time Processing (AniSkip / AnimeSkip / Embed / FFprobe chapters) ─
 

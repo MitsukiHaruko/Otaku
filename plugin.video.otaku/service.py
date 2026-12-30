@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import xbmc
 
-from resources.lib.ui import control, client, database_sync
+from resources.lib.ui import control, client, database_sync, ready_link
 
 
 def refresh_apis():
@@ -476,5 +476,7 @@ if __name__ == "__main__":
     # Prefetch airing calendar in background thread (non-blocking)
     threading.Thread(target=prefetch_calendar, args=(control.getBool('general.kodi.cache'),), daemon=True).start()
     control.log('##################  MAINTENANCE COMPLETE ######################')
+    # Weekly: next-episode links of shows no longer watched are removed (wakes hourly, no network between)
+    threading.Thread(target=ready_link.cleanup_loop, daemon=True).start()
     if control.getBool('general.kodi.cache'):
         Monitor().waitForAbort()

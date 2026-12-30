@@ -2140,6 +2140,38 @@ msgctxt "#30576"
 msgid "Your release isn't available"
 msgstr ""
 
+msgctxt "#30577"
+msgid "Search for the Next Episode While Watching"
+msgstr ""
+
+msgctxt "#30578"
+msgid "Searches the sources of the next episode in the background, so it starts faster. The results are kept for 8 hours. Episodes that came out less than 2 days ago are searched when you open them."
+msgstr ""
+
+msgctxt "#30591"
+msgid "Play Next"
+msgstr ""
+
+msgctxt "#30592"
+msgid "Close"
+msgstr ""
+
+msgctxt "#30593"
+msgid "Next episode"
+msgstr ""
+
+msgctxt "#30594"
+msgid "Dialog: the Playing Next dialog shortly before the end, and the next episode plays by itself. Bar: like JellyCon, the episode ends, Kodi goes back to the menu and a bar at the top offers the next episode; Play Next starts it at once."
+msgstr ""
+
+msgctxt "#30595"
+msgid "Dialog before the end"
+msgstr ""
+
+msgctxt "#30596"
+msgid "Bar after the episode (JellyCon)"
+msgstr ""
+
 msgctxt "#30597"
 msgid "Off (recommended): a played torrent stays in your TorBox account, so its other episodes and a fresh link need one quick request instead of adding it again. TorBox removes downloads itself after about 30 days without use. On: removed from the account right after the link is fetched."
 msgstr ""
@@ -2178,5 +2210,13 @@ msgstr ""
 
 msgctxt "#30630"
 msgid "Not cached on %s: it is downloaded first"
+msgstr ""
+
+msgctxt "#30650"
+msgid "Play the Next Episode by Itself"
+msgstr ""
+
+msgctxt "#30651"
+msgid "Off: when an episode ends you are back in the menu, at the next one. On: the next one starts right away."
 msgstr ""
 

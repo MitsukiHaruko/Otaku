@@ -19,6 +19,14 @@ def _kept_load():
     return _kept_fresh(store.load(_KEPT_FILE, {}))
 
 
+def trim_kept():
+    """Drop torrents unused for 30 days from the list (TorBox has removed them by then)."""
+    stored = store.load(_KEPT_FILE, {})
+    kept = _kept_fresh(stored)
+    if len(kept) != len(stored):
+        _kept_save(kept)
+
+
 def _kept_save(kept):
     store.save(_KEPT_FILE, kept)
 

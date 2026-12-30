@@ -31,6 +31,48 @@ class hook_mimetype:
         return func
 
 
+RESOLVERS = {
+    'Alldebrid': all_debrid.AllDebrid,
+    'Debrid-Link': debrid_link.DebridLink,
+    'Premiumize': premiumize.Premiumize,
+    'Real-Debrid': real_debrid.RealDebrid,
+    'TorBox': torbox.TorBox,
+    'EasyDebrid': easydebrid.EasyDebrid,
+    'Easynews': easynews.Easynews,
+}
+
+
+def resolve_source(api, source, pack_select=False, user_picked=False):
+    """Stream link of a cached torrent, cloud or hoster source from its debrid service, None on failure."""
+    source_utils.user_picked = user_picked
+    try:
+        api = api()
+        hash_ = source['hash']
+        magnet = f"magnet:?xt=urn:btih:{hash_}"
+        stream_link = {}
+
+        if source['type'] == 'torrent':
+            stream_link = api.resolve_single_magnet(hash_, magnet, source['episode_re'], pack_select, source.get('filename'))
+        elif source['type'] == 'cloud':
+            hash_ = api.resolve_cloud(source, pack_select)
+            if hash_:
+                stream_link = api.resolve_hoster(hash_)
+        elif source['type'] == 'hoster':
+            if source.get('debrid_provider') == 'Easynews':
+                stream_link = api.unrestrict_link(source['hash'])
+            else:
+                hoster_response = api.resolve_hoster(magnet, source['episode_re'], pack_select)
+                if hoster_response:
+                    stream_link = hoster_response
+
+        return stream_link
+    except Exception as e:
+        control.log(f"Error resolving source with {source.get('debrid_provider', 'Unknown')}: {str(e)}", 'error')
+        return None
+    finally:
+        source_utils.user_picked = False
+
+
 class Resolver(BaseWindow):
     def __init__(self, xml_file, location, actionArgs=None, source_select=False):
         super().__init__(xml_file, location, actionArgs=actionArgs)
@@ -43,15 +85,7 @@ class Resolver(BaseWindow):
         self.sources = None
         self.args = None
         self.image = {}
-        self.resolvers = {
-            'Alldebrid': all_debrid.AllDebrid,
-            'Debrid-Link': debrid_link.DebridLink,
-            'Premiumize': premiumize.Premiumize,
-            'Real-Debrid': real_debrid.RealDebrid,
-            'TorBox': torbox.TorBox,
-            'EasyDebrid': easydebrid.EasyDebrid,
-            'Easynews': easynews.Easynews,
-        }
+        self.resolvers = dict(RESOLVERS)
         self.source_select = source_select
         self.pack_select = False
         self.mal_id = actionArgs['mal_id']
@@ -315,34 +349,12 @@ class Resolver(BaseWindow):
             }
 
     def resolve_source(self, api, source):
-        """Improved resolve_source with better error handling for Premiumize"""
-        source_utils.user_picked = self.source_select
-        try:
-            api = api()
-            hash_ = source['hash']
-            magnet = f"magnet:?xt=urn:btih:{hash_}"
-            stream_link = {}
+        return resolve_source(api, source, self.pack_select, self.source_select)
 
-            if source['type'] == 'torrent':
-                stream_link = api.resolve_single_magnet(hash_, magnet, source['episode_re'], self.pack_select, source.get('filename'))
-            elif source['type'] == 'cloud':
-                hash_ = api.resolve_cloud(source, self.pack_select)
-                if hash_:
-                    stream_link = api.resolve_hoster(hash_)
-            elif source['type'] == 'hoster':
-                if source.get('debrid_provider') == 'Easynews':
-                    stream_link = api.unrestrict_link(source['hash'])
-                else:
-                    hoster_response = api.resolve_hoster(magnet, source['episode_re'], self.pack_select)
-                    if hoster_response:
-                        stream_link = hoster_response
-
-            return stream_link
-        except Exception as e:
-            control.log(f"Error resolving source with {source.get('debrid_provider', 'Unknown')}: {str(e)}", 'error')
-            return None
-        finally:
-            source_utils.user_picked = False
+    def play_ready(self, source, link, linkinfo):
+        """Play a link that was fetched ahead of time (ready_link), without searching or resolving."""
+        self.return_data = {'source': source, 'link': link, 'linkinfo': linkinfo}
+        self._handle_playback()
 
     @staticmethod
     def prefetch_play_link(link):
@@ -456,11 +468,6 @@ class Resolver(BaseWindow):
             self.setProperty('source_size', self.sources[0]['size'])
             self.setProperty('source_seeders', str(self.sources[0].get('seeders', '')))
 
-            if self.sources[0]['type'] in ['embed', 'direct']:
-                control.setSetting('last_played_source', str(self.sources[0]['provider']) + " " + " ".join(map(str, self.sources[0]['info'])))
-            else:
-                control.setSetting('last_played_source', str(self.sources[0]['release_title']))
-
             if self.silent:
                 if self.source_select_close:
                     self.source_select_close()
@@ -485,19 +492,33 @@ class Monitor(xbmc.Monitor):
         self.playbackerror = False
         self.playing = False
         self._created = time.time()
+        self._opened = self._stopped = False
+        self._without_player = 0
 
     def onNotification(self, sender, method, data):
         if method == 'Player.OnAVStart':
             self.playing = True
             self.playbackerror = False
+        elif method == 'Player.OnPlay':
+            self._opened = True
         elif method == 'Player.OnStop':
             # Ignore OnStop events that arrive within 2 seconds of monitor
             # creation — these are leftover notifications from the previous
             # episode ending (playlist transitions / user stops).
+            self._stopped = True
             if time.time() - self._created < 2:
                 return
             if not self.playing:
                 self.playbackerror = True
+
+    def is_over(self):
+        """Kodi opened the video and stopped again before its first picture (a broken file, or nothing left behind the resume
+        point), so early that onNotification can't tell it from the end of the episode before: no player for half a second"""
+        if self.playing or not (self._opened and self._stopped) or xbmc.getCondVisibility('Player.HasMedia'):
+            self._without_player = 0
+        else:
+            self._without_player += 1
+        return self._without_player >= 5
         # else:
         #     control.log(f'{method} | {data}')
 
