@@ -360,6 +360,21 @@ def migrate_release_title_filters():
         control.log(f'Failed to migrate release title filters: {e}', 'warning')
 
 
+def migrate_torbox_autodelete():
+    """Once: TorBox auto delete off, now the default (kept torrents make the next episode start faster)."""
+    marker = os.path.join(control.dataPath, 'torbox_autodelete_off.done')
+    if os.path.exists(marker):
+        return
+    try:
+        # Addon.setSettingBool saves at once; the Settings object of the service is not saved reliably
+        control.ADDON.setSettingBool('torbox.autodelete', False)
+        control.setBool('torbox.autodelete', False)  # and the cached value
+        open(marker, 'w').close()
+        control.log('### TorBox auto delete turned off (new default)')
+    except Exception as e:
+        control.log(f'Failed to turn off TorBox auto delete: {e}', 'warning')
+
+
 def migrate_seadex_picks():
     try:
         from resources.lib.ui import release_memory
@@ -426,6 +441,8 @@ class Monitor(xbmc.Monitor):
 if __name__ == "__main__":
     control.log('##################  RUNNING MAINTENANCE  ######################')
     migrate_release_title_filters()
+    migrate_torbox_autodelete()
+    migrate_seadex_picks()
     if control.getBool('general.kodi.cache'):
         load_settings()
     control.process_context()

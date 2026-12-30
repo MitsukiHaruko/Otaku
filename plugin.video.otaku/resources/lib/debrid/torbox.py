@@ -4,6 +4,24 @@ import os
 import time
 from datetime import datetime, timezone
 
+# Torrents kept in the TorBox account (auto delete off): hash -> torrent id and file list, so the next
+# episode of a batch, or a fresh link for an expired one, needs one request instead of four.
+_KEPT_FILE = 'torbox_torrents.json'
+_KEPT_MAX_AGE = 30 * 86400  # TorBox removes downloads that were not used for about 30 days
+
+
+def _kept_fresh(kept):
+    now = time.time()
+    return {h: t for h, t in kept.items() if isinstance(t, dict) and now - t.get('used', 0) < _KEPT_MAX_AGE}
+
+
+def _kept_load():
+    return _kept_fresh(store.load(_KEPT_FILE, {}))
+
+
+def _kept_save(kept):
+    store.save(_KEPT_FILE, kept)
+
 
 class TorBox:
     def __init__(self):
@@ -178,7 +196,28 @@ class TorBox:
         r = client.get(url, params=params)
         return r.json()['data'] if r else None
 
+    def _kept_link(self, hash_, episode, pack_select, filename):
+        """Link from a torrent already in the account: one request. None when it is not there (any more)."""
+        kept = _kept_load()
+        torrent = kept.get(str(hash_).lower())
+        if not torrent or not episode:
+            return None
+        selected_file = source_utils.get_best_match('path', torrent['files'], str(episode), pack_select, filename)
+        if not selected_file or selected_file.get('fileId') is None:
+            return None
+        stream_link = self.request_dl_link(torrent['torrent_id'], selected_file['fileId'])
+        if stream_link:
+            torrent['used'] = time.time()
+        else:
+            kept.pop(str(hash_).lower(), None)  # removed from the account meanwhile: added again below
+        _kept_save(kept)
+        return stream_link
+
     def resolve_single_magnet(self, hash_, magnet, episode, pack_select, filename=None):
+        if not self.autodelete:
+            stream_link = self._kept_link(hash_, episode, pack_select, filename)
+            if stream_link:
+                return stream_link
         torrent = self.addMagnet(magnet)
         if not torrent or 'torrent_id' not in torrent:
             return None
@@ -195,6 +234,10 @@ class TorBox:
                 stream_link = self.request_dl_link(torrent_id, selected_file['fileId'])
                 if self.autodelete:
                     self.delete_torrent(torrent_id)
+                elif stream_link:
+                    kept = _kept_load()
+                    kept[str(hash_).lower()] = {'torrent_id': torrent_id, 'files': folder_details, 'used': time.time()}
+                    _kept_save(kept)
                 return stream_link
         self.delete_torrent(torrent_id)
 
