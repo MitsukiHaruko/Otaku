@@ -443,6 +443,26 @@ def folder_path():
     return xbmc.getInfoLabel('Container.FolderPath').split('?')[0].rstrip('/')
 
 
+def open_list(url):
+    """Show one of Otaku's lists. Outside a media window (home screen) it opens in the Videos window."""
+    if xbmc.getCondVisibility('Window.IsMedia'):
+        execute(f'Container.Update({url})')
+        return
+    # Asked for the list the Videos window was entered with last time, Kodi shows the one it was left on instead (some
+    # title you went on to from there). Skins that tell which ones those were get the list that was asked for
+    entered, left = (homeWindow.getProperty(f'kaleido.{key}').rstrip('/') for key in ('startpath', 'leftat'))
+    if entered == url.rstrip('/') and left not in ('', entered):
+        url += ('&' if '?' in url else '?') + 'again=1'  # the same list to the add-on, another one to Kodi
+    homeWindow.setProperty('kaleido.startpath', url)
+    execute(f'ActivateWindow(Videos,{url},return)')
+
+
+def end_without_list():
+    """For routes that open a window: if Kodi is waiting for a list, tell it that none will come."""
+    if HANDLE > 0:
+        xbmcplugin.endOfDirectory(HANDLE, succeeded=False)
+
+
 def wait_for_folder(path, timeout=5000):
     """True once the list at *path* is open in a media window, False if it isn't within *timeout* ms."""
     for _ in range(timeout // 100):
