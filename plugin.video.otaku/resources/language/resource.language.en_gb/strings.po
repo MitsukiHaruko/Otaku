@@ -2101,6 +2101,10 @@ msgctxt "#30540"
 msgid "Select Poster"
 msgstr ""
 
+msgctxt "#30541"
+msgid "Sukebei (Adult)"
+msgstr ""
+
 msgctxt "#30542"
 msgid "SeaDex: auto select release"
 msgstr ""

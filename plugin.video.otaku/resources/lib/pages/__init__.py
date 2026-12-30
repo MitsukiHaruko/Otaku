@@ -37,6 +37,7 @@ _TORRENT_MODULES = {
     'torrentio': (torrentio, 'torrentio'),
     'seadex': (seadex, 'seadex.v3'),  # raise the version when SeaDex's sources change, so older cached lists aren't reused
     'tsukihime': (tsukihime, 'tsukihime'),
+    'sukebei': (sukebei, 'sukebei'),
 }
 
 # (module, cache_key, enabled_fn, merge_mode) — provider ids = dict keys below
