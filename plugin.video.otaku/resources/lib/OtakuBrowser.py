@@ -815,7 +815,7 @@ class OtakuBrowser(BrowserBase):
                 info_rating['votes'] = total_votes
 
         trailer = None
-        if mal_res and mal_res.get('trailer'):
+        if mal_res and (mal_res.get('trailer') or {}).get('youtube_id'):  # MyAnimeList's block is there without a trailer, too
             trailer = f"plugin://plugin.video.youtube/play/?video_id={mal_res['trailer']['youtube_id']}"
         elif anilist_res and anilist_res.get('trailer'):
             try:
@@ -1060,7 +1060,7 @@ class OtakuBrowser(BrowserBase):
             pass
 
         try:
-            if mal_res and mal_res.get('trailer'):
+            if mal_res and (mal_res.get('trailer') or {}).get('youtube_id'):
                 kodi_meta['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={mal_res['trailer']['youtube_id']}"
             elif anilist_res and anilist_res.get('trailer'):
                 if anilist_res['trailer']['site'] == 'youtube':

@@ -639,7 +639,8 @@ def set_videotags(li, info):
         vinfo.setCountries(country)
     if originaltitle := info.get('OriginalTitle'):
         vinfo.setOriginalTitle(originaltitle)
-    if trailer := info.get('trailer'):
+    trailer = (info.get('trailer') or '').strip()  # some of the numbers the sites send end with a tab
+    if trailer and not trailer.endswith('video_id=None'):  # stored before for titles that have none
         vinfo.setTrailer(trailer)
 
     if uniqueids := info.get('UniqueIDs'):

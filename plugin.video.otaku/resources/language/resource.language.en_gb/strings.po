@@ -2249,6 +2249,26 @@ msgctxt "#30578"
 msgid "Searches the sources of the next episode in the background, so it starts faster. The results are kept for 8 hours. Episodes that came out less than 2 days ago are searched when you open them."
 msgstr ""
 
+msgctxt "#30579"
+msgid "Play Trailers in the Background of Widgets"
+msgstr ""
+
+msgctxt "#30580"
+msgid "Plays the YouTube trailer of the selected title behind the menu after a few seconds, on the home screen and its widgets. Needs the YouTube add-on and a skin that shows the playing video in its background."
+msgstr ""
+
+msgctxt "#30581"
+msgid "Seconds Before the Trailer Starts"
+msgstr ""
+
+msgctxt "#30582"
+msgid "Trailer Sound"
+msgstr ""
+
+msgctxt "#30583"
+msgid "Off: the trailers play without sound."
+msgstr ""
+
 msgctxt "#30584"
 msgid "Banners and Trailers"
 msgstr ""
@@ -2303,6 +2323,22 @@ msgstr ""
 
 msgctxt "#30597"
 msgid "Off (recommended): a played torrent stays in your TorBox account, so its other episodes and a fresh link need one quick request instead of adding it again. TorBox removes downloads itself after about 30 days without use. On: removed from the account right after the link is fetched."
+msgstr ""
+
+msgctxt "#30617"
+msgid "Install TMDb Helper…"
+msgstr ""
+
+msgctxt "#30618"
+msgid "Install YouTube…"
+msgstr ""
+
+msgctxt "#30619"
+msgid "Needs the TMDb Helper add-on, which is not installed. Installs it from the Kodi add-on repository."
+msgstr ""
+
+msgctxt "#30620"
+msgid "Needs the YouTube add-on, which is not installed. Installs it from the Kodi add-on repository."
 msgstr ""
 
 msgctxt "#30622"

@@ -632,7 +632,7 @@ class MalBrowser(BrowserBase):
         if 'score' in res:
             info['list_scores'] = {'MAL': self.mal_list_score(res)}
 
-        if res.get('trailer'):
+        if (res.get('trailer') or {}).get('youtube_id'):
             info['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={res['trailer']['youtube_id']}"
 
         dub = True if mal_dub and mal_dub.get(str(mal_id)) else False
@@ -711,7 +711,7 @@ class MalBrowser(BrowserBase):
             if isinstance(res.get('scored_by'), int):
                 kodi_meta['rating']['votes'] = res['scored_by']
 
-        if res.get('trailer'):
+        if (res.get('trailer') or {}).get('youtube_id'):
             kodi_meta['trailer'] = f"plugin://plugin.video.youtube/play/?video_id={res['trailer']['youtube_id']}"
 
         database.update_show(mal_id, pickle.dumps(kodi_meta))

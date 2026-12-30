@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import xbmc
 
-from resources.lib.ui import control, client, database_sync, ready_link
+from resources.lib.ui import control, client, database_sync, needed_addons, ready_link, trailer_preview
 
 
 def refresh_apis():
@@ -231,6 +231,44 @@ def check_watchlist_changes(seen):
     return changed
 
 
+def watch_watchlist_changes():
+    """Keep watchlist widgets up to date while Kodi is in use.
+
+    Stops after a few checks without user input and continues once the user is active again.
+    Also pauses during playback and the screensaver.
+    """
+    monitor = xbmc.Monitor()
+    player = xbmc.Player()
+    seen = {}
+    idle_checks = 0
+    last_check = None
+    last_input = time.monotonic() - xbmc.getGlobalIdleTime()
+    while not monitor.waitForAbort(WATCHLIST_POLL_INTERVAL):
+        now = time.monotonic()
+        # A later input time than before means new input (2 seconds to spare, idle time is in whole seconds)
+        input_time = now - xbmc.getGlobalIdleTime()
+        if input_time > last_input + 2:
+            idle_checks = 0
+            last_input = input_time
+        if idle_checks >= WATCHLIST_IDLE_CHECKS:
+            continue
+        if last_check is not None and now - last_check < WATCHLIST_CHECK_INTERVAL:
+            continue
+        if not control.getBool('watchlist.autorefresh'):
+            continue
+        # The screensaver needs a minute without input: getCondVisibility keeps Python's lock while Kodi's screen is
+        # busy, so it isn't asked when it can't be on anyway (a list loading then would wait for it)
+        if (player.isPlaying() and not trailer_preview.is_preview_playing(player)) or (
+                xbmc.getGlobalIdleTime() >= 60 and xbmc.getCondVisibility('System.ScreenSaverActive')):
+            continue
+        last_check = now
+        idle_checks += 1
+        try:
+            check_watchlist_changes(seen)
+        except Exception as e:
+            control.log(f'### Watchlist change check failed: {e}', 'warning')
+
+
 def prefetch_calendar(keep_fresh=False):
     """Warm the AnimeSchedule cache at Kodi startup. With keep_fresh (the service stays running),
     check hourly and refresh the calendar before it expires, so opening it rarely waits on a fetch."""
@@ -431,11 +469,16 @@ def load_settings():
 class Monitor(xbmc.Monitor):
     def __init__(self):
         super().__init__()
+        self.needs = needed_addons.snapshot()
 
     def onSettingsChanged(self):
         control.log('Setting Changed - Updating Settings Cache')
         load_settings()
         control.process_context()
+        # A setting that needs an add-on was turned on and the add-on is missing: offer to install it
+        before, self.needs = self.needs, needed_addons.snapshot()
+        for setting in needed_addons.turned_on(before, self.needs):
+            needed_addons.offer(setting)
 
 
 if __name__ == "__main__":
@@ -479,4 +522,15 @@ if __name__ == "__main__":
     # Weekly: next-episode links of shows no longer watched are removed (wakes hourly, no network between)
     threading.Thread(target=ready_link.cleanup_loop, daemon=True).start()
     if control.getBool('general.kodi.cache'):
+        threading.Thread(target=watch_watchlist_changes, daemon=True).start()
+        previews = threading.Thread(target=trailer_preview.run, daemon=True)
+        previews.start()
         Monitor().waitForAbort()
+        previews.join(5)  # stops a running trailer and puts its changes back
+    else:
+        if control.getBool('watchlist.autorefresh'):
+            threading.Thread(target=watch_watchlist_changes, daemon=True).start()
+        if control.getBool('watchlist.autorefresh') or control.getBool('trailer.preview'):
+            trailer_preview.run()
+        else:
+            Monitor().waitForAbort()  # the weekly cleanup thread keeps running
