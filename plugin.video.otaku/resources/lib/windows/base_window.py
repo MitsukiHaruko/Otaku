@@ -21,6 +21,10 @@ def close_playback_windows():
 
 
 class BaseWindow(xbmcgui.WindowXMLDialog):
+    """The base of most windows. Each window's file (resources/skins/Default/1080i) needs a closing animation: Kodi
+    paints only what moves or changes, and a script's window that closes without one is often deleted before Kodi has
+    noticed. Over a menu where nothing else moves its picture then stays on the screen."""
+
     def __init__(self, xml_file, location, actionArgs=None):
         super().__init__(xml_file, location)
 

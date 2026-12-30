@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <window>
+	<animation effect="fade" start="100" end="0" time="350">WindowClose</animation>
 	<coordinates>
 		<left>0</left>
 		<top>0</top>

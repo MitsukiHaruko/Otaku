@@ -1,4 +1,5 @@
 <window type="dialog">
+    <animation effect="fade" start="100" end="0" time="120">WindowClose</animation>
     <defaultcontrol>2</defaultcontrol>
     <controls>
         <!-- Background Texture -->
@@ -8,23 +9,21 @@
         </control>
         <control type="list" id="1100">
         </control>
-        <!-- Fanart -->
-        <control type="image">
-            <top>0</top>
-            <left>0</left>
-            <width>1920</width>
-            <height>1080</height>
-            <texture background="true">$INFO[Window().Property(item.art.fanart)]</texture>
-        </control>
-
-        <!-- Background -->
+        <!-- A faint banner over black, not a banner under a dark layer: while the window fades out such a layer lets it shine through -->
         <control type="image">
             <top>0</top>
             <left>0</left>
             <width>1920</width>
             <height>1080</height>
             <texture background="true">white.png</texture>
-            <colordiffuse>CC000000</colordiffuse>
+            <colordiffuse>FF000000</colordiffuse>
+        </control>
+        <control type="image">
+            <top>0</top>
+            <left>0</left>
+            <width>1920</width>
+            <height>1080</height>
+            <texture background="true" colordiffuse="33FFFFFF">$INFO[Window().Property(item.art.fanart)]</texture>
         </control>
 
         <!-- ClearLogo -->

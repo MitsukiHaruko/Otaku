@@ -27,7 +27,6 @@
 					<left>48%</left>
 					<width>100%</width>
 					<!-- Buttons -->
-					<control type="grouplist">
                     <control type="grouplist" id="3000">
                         <left>-16</left>
                         <bottom>-16</bottom>
