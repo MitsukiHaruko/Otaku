@@ -104,9 +104,10 @@ class OtakuBrowser(BrowserBase):
     def process_otaku_view(self, mal_res, base_plugin_url, page):
         mal_ids, mal_items_flat = self._flatten_mal_data_items(mal_res)
 
-        anilist_res = self.get_anilist_base_res(mal_ids)
-        get_meta.collect_meta(mal_items_flat)
+        anilist_res = self.get_anilist_base_res_cached(mal_ids)
+        # AniList's first: what MyAnimeList lists as related or recommended doesn't say which are films, and they have other artwork
         get_meta.collect_meta(anilist_res)
+        get_meta.collect_meta(mal_items_flat)
         anilist_by_mal_id = {item['idMal']: item for item in anilist_res if 'idMal' in item}
 
         def mapfunc(mal_item):
@@ -135,7 +136,7 @@ class OtakuBrowser(BrowserBase):
         if not data:
             return None
         mal_id = data['mal_id']
-        anilist_res = self.get_anilist_base_res([mal_id])
+        anilist_res = self.get_anilist_base_res_cached([mal_id])
         get_meta.collect_meta([data])
         get_meta.collect_meta(anilist_res)
         anilist_item = next((item for item in anilist_res or [] if item.get('idMal') == mal_id), None)
@@ -355,17 +356,22 @@ class OtakuBrowser(BrowserBase):
         get_meta.collect_meta([{'mal_id': mid} for mid in mal_ids])
 
         retry_limit = 3
-        for idx, idmal in enumerate(mal_ids):
+        fetched = 0
+        for idmal in mal_ids:
+            url = f'{self._BASE_URL}/anime/{idmal}'
+            if not database.is_cached(self.get_mal_base_res, 24, url):
+                # Rate limit only real requests; a watch order read from the cache used to sleep 1 s per 3 titles
+                if fetched and fetched % 3 == 0:
+                    control.sleep(1000)
+                fetched += 1
             retries = 0
             while retries < retry_limit:
-                mal_item = database.get(self.get_mal_base_res, 24, f'{self._BASE_URL}/anime/{idmal}')
+                mal_item = database.get(self.get_mal_base_res, 24, url)
                 if mal_item is not None and 'data' in mal_item:
                     watch_order_list.append(mal_item['data'])
                     break
                 retries += 1
                 control.sleep(int(100 * retries))
-            if (idx + 1) % 3 == 0:
-                control.sleep(1000)
 
         mapfunc = partial(self.base_otaku_view, completed=self.open_completed())
         return list(map(mapfunc, watch_order_list))
@@ -556,6 +562,16 @@ class OtakuBrowser(BrowserBase):
             if attempt < 2:
                 control.sleep(1000 * (attempt + 1))
         control.log(f'Jikan request failed: {url}', level='warning')
+
+    @classmethod
+    def get_anilist_base_res_cached(cls, mal_ids):
+        """get_anilist_base_res, kept as long as the Jikan lists it goes with (24 h). Without this every list,
+        even one read from the cache, waited for a fresh AniList request."""
+        return database.get(cls._anilist_base_or_none, 24, list(mal_ids)) or []
+
+    @classmethod
+    def _anilist_base_or_none(cls, mal_ids):
+        return cls.get_anilist_base_res(mal_ids) or None  # None: a failed or empty answer is not cached
 
     @staticmethod
     def get_anilist_base_res(mal_ids, page=1, media_type="ANIME"):

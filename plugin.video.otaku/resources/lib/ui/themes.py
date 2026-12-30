@@ -7,7 +7,6 @@ local file is played.
 """
 import os
 import time
-import urllib.request
 from urllib.parse import urlencode
 
 import xbmcgui
@@ -144,6 +143,7 @@ def _download(url, target, name):
     dialog = xbmcgui.DialogProgress()
     dialog.create(control.ADDON_NAME, f'Loading {name}')
     try:
+        import urllib.request  # only here: a heavy import, and this runs only when a theme is played
         request = urllib.request.Request(url, headers={'User-Agent': _USER_AGENT})
         with urllib.request.urlopen(request, timeout=15) as response, open(partial, 'wb') as out:
             total = int(response.headers.get('Content-Length') or 0)

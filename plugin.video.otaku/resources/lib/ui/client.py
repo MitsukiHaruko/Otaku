@@ -50,6 +50,42 @@ _HEADER_RE = re.compile(r"^([\w\d-]+?)=(.*?)$")
 
 _session_cookies = {}
 _session_openers = {}
+
+# SSL contexts are expensive to build (each one loads the whole CA store) and are safe to share
+# between threads once configured, so every kind is built once per process instead of per request.
+_ssl_contexts = {}
+_ssl_lock = threading.Lock()
+
+
+def _ssl_context(key, build):
+    ctx = _ssl_contexts.get(key)
+    if ctx is None:
+        with _ssl_lock:
+            ctx = _ssl_contexts.get(key)
+            if ctx is None:
+                try:
+                    ctx = build()
+                    ctx.set_alpn_protocols(['http/1.1'])
+                except Exception as e:
+                    ctx = e  # e.g. Kodi builds without system/certs/cacert.pem: fail once, not per request
+                _ssl_contexts[key] = ctx
+    if isinstance(ctx, Exception):
+        raise ctx
+    return ctx
+
+
+def _make_context(protocol, verify):
+    ctx = ssl.SSLContext(protocol)
+    ctx.check_hostname = bool(verify)
+    ctx.verify_mode = ssl.CERT_REQUIRED if verify else ssl.CERT_NONE
+    return ctx
+
+
+def _no_verify_default_context():
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 _session_timestamps = {}
 _SESSION_TIMEOUT = 600  # 10 minutes
 
@@ -164,6 +200,22 @@ class Response:
 # ═══════════════════════════════════════════════════════════════════════════
 #  Legacy Request - Full-Featured urllib with CF/DDG Bypass
 # ═══════════════════════════════════════════════════════════════════════════
+
+_NODE = None
+
+
+def _node_name():
+    """The machine's network name. platform.node() rather than platform.uname()[1]: reading uname() as a
+    tuple also looks up the processor, which runs a 'uname -p' subprocess on every request."""
+    global _NODE
+    if _NODE is None:
+        try:
+            import platform
+            _NODE = platform.node()
+        except BaseException:
+            _NODE = ''
+    return _NODE
+
 
 _FALLBACK_CONNECT_TIMEOUT = 2  # seconds an address gets to connect while another address is left to try
 
@@ -308,8 +360,10 @@ def request(
 
         if output == 'cookie' or output == 'extended' or not close:
             cookies = http.cookiejar.LWPCookieJar()
+            # same context http.client would build for a bare HTTPSHandler(), just reused
+            default_https = ssl._create_default_https_context
             handlers += [_HTTPHandler(),
-                         _HTTPSHandler(),
+                         _HTTPSHandler(context=_ssl_context(('default', default_https), default_https)),
                          urllib.request.HTTPCookieProcessor(cookies)]
             opener = _build_opener(*handlers)
             opener = urllib.request.install_opener(opener)
@@ -317,11 +371,7 @@ def request(
         if output == 'elapsed':
             start_time = time.time() * 1000
 
-        try:
-            import platform
-            node = platform.uname()[1]
-        except BaseException:
-            node = ''
+        node = _node_name()
 
         # Enhanced SSL/TLS handling with multiple protocol support (WNT2-style)
         ssl_context_created = False
@@ -330,15 +380,13 @@ def request(
         if tls_version:
             try:
                 if tls_version == 'TLSv1_1':
-                    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLSv1_1)
+                    protocol = ssl.PROTOCOL_TLSv1_1
                 elif tls_version == 'TLSv1_2':
-                    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLSv1_2)
+                    protocol = ssl.PROTOCOL_TLSv1_2
                 else:
-                    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS)
-
-                ssl_context.check_hostname = False if not verify else True
-                ssl_context.verify_mode = ssl.CERT_NONE if not verify else ssl.CERT_REQUIRED
-                ssl_context.set_alpn_protocols(['http/1.1'])
+                    protocol = ssl.PROTOCOL_TLS
+                ssl_context = _ssl_context(('tls', protocol, bool(verify)),
+                                           lambda: _make_context(protocol, verify))
                 handlers += [_HTTPSHandler(context=ssl_context)]
                 ssl_context_created = True
                 control.log(f"Using TLS version: {tls_version}")
@@ -348,9 +396,8 @@ def request(
         if not ssl_context_created:
             if verify is False and sys.version_info >= (2, 7, 12):
                 try:
-                    ssl_context = ssl._create_unverified_context()
+                    ssl_context = _ssl_context('unverified', ssl._create_unverified_context)
                     ssl._create_default_https_context = ssl._create_unverified_context
-                    ssl_context.set_alpn_protocols(['http/1.1'])
                     handlers += [_HTTPSHandler(context=ssl_context)]
                     ssl_context_created = True
                 except BaseException:
@@ -359,18 +406,14 @@ def request(
             if not ssl_context_created and verify and ((2, 7, 8) < sys.version_info < (2, 7, 12)
                                                        or node == 'XboxOne'):
                 try:
-                    ssl_context = ssl.create_default_context()
-                    ssl_context.check_hostname = False
-                    ssl_context.verify_mode = ssl.CERT_NONE
-                    ssl_context.set_alpn_protocols(['http/1.1'])
+                    ssl_context = _ssl_context('default-noverify', _no_verify_default_context)
                     handlers += [_HTTPSHandler(context=ssl_context)]
                     ssl_context_created = True
                 except BaseException:
                     pass
             elif not ssl_context_created:
                 try:
-                    ssl_context = ssl.create_default_context(cafile=CERT_FILE)
-                    ssl_context.set_alpn_protocols(['http/1.1'])
+                    ssl_context = _ssl_context('certfile', lambda: ssl.create_default_context(cafile=CERT_FILE))
                     handlers += [_HTTPSHandler(context=ssl_context)]
                     ssl_context_created = True
                 except BaseException:

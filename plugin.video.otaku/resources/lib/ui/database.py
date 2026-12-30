@@ -17,9 +17,12 @@ Maintenance  - Cache clearing helpers
 """
 
 import ast
+import base64
 import hashlib
+import marshal
 import pickle
 import re
+import threading
 import time
 
 import xbmcgui
@@ -52,33 +55,48 @@ class SQL:
             cursor.connection.commit()   # needed for writes
     """
 
+    # One open connection per database file and thread, reused for the whole run: a list used to open
+    # a new connection (plus four PRAGMAs and a folder check) for each of its 100+ queries.
+    _local = threading.local()
+    _folder_checked = False
+
     def __init__(self, path, timeout=30):
         self.path = path
         self.timeout = timeout
+        self._cursor = None
+
+    def _connection(self):
+        pool = getattr(SQL._local, 'conns', None)
+        if pool is None:
+            pool = SQL._local.conns = {}
+        conn = pool.get(self.path)
+        if conn is None:
+            if not SQL._folder_checked:
+                if not xbmcvfs.exists(control.dataPath):
+                    xbmcvfs.mkdirs(control.dataPath)
+                SQL._folder_checked = True
+            conn = dbapi2.connect(self.path, timeout=self.timeout, isolation_level=None)
+            conn.row_factory = _dict_factory
+            conn.execute("PRAGMA foreign_keys = ON")
+            conn.execute("PRAGMA synchronous = OFF")
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA mmap_size = 268435456")
+            pool[self.path] = conn
+        return conn
 
     def __enter__(self):
-        if not xbmcvfs.exists(control.dataPath):
-            xbmcvfs.mkdirs(control.dataPath)
-        try:
-            self._conn = dbapi2.connect(self.path, timeout=self.timeout, isolation_level=None)
-            self._conn.row_factory = _dict_factory
-            self._conn.execute("PRAGMA foreign_keys = ON")
-            self._conn.execute("PRAGMA synchronous = OFF")
-            self._conn.execute("PRAGMA journal_mode = WAL")
-            self._conn.execute("PRAGMA mmap_size = 268435456")
-            self._cursor = self._conn.cursor()
-            return self._cursor
-        except Exception:
-            raise
+        self._cursor = self._connection().cursor()
+        return self._cursor
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         try:
             if self._cursor is not None:
+                conn = self._cursor.connection
                 self._cursor.close()
-            if self._conn is not None:
-                self._conn.close()
+                if conn.in_transaction:  # never leave a transaction open on the shared connection
+                    conn.rollback() if exc_type else conn.commit()
         except Exception:
-            pass
+            SQL._local.conns.pop(self.path, None)  # broken: the next use opens a fresh one
 
         if exc_type:
             if exc_type is OperationalError:
@@ -102,6 +120,22 @@ _window = xbmcgui.Window(10000)
 _MEM_PREFIX = 'otaku_test_'
 
 
+_MARSHAL = 'm4:'
+
+
+def encode(value):
+    """Text form of a cached value. marshal (base64) reads back about 20 times faster than the repr()
+    text the cache used to hold, which had to be parsed like Python source on every hit."""
+    return _MARSHAL + base64.b64encode(marshal.dumps(value, 4)).decode('ascii')
+
+
+def decode(text):
+    """Value from encode(), or from the older repr() form still in caches written before."""
+    if text.startswith(_MARSHAL):
+        return marshal.loads(base64.b64decode(text[len(_MARSHAL):]))
+    return ast.literal_eval(text)
+
+
 def _mem_get(key):
     """Return parsed data or *None* if missing / expired."""
     raw = _window.getProperty(_MEM_PREFIX + key)
@@ -110,7 +144,7 @@ def _mem_get(key):
     try:
         sep = raw.index('|')
         if int(raw[:sep]) > int(time.time()):
-            return ast.literal_eval(raw[sep + 1:])
+            return decode(raw[sep + 1:])
     except Exception:
         pass
     _window.clearProperty(_MEM_PREFIX + key)
@@ -118,7 +152,7 @@ def _mem_get(key):
 
 
 def _mem_set(key, value_repr, hours):
-    """Store *value_repr* (a ``repr()`` string) with an expiry of *hours*."""
+    """Store *value_repr* (text from encode()) with an expiry of *hours*."""
     expires = int(time.time() + hours * 3600)
     _window.setProperty(_MEM_PREFIX + key, f"{expires}|{value_repr}")
 
@@ -188,7 +222,7 @@ def get(function, duration, *args, **kwargs):
 
     if row and is_cache_valid(row['date'], duration):
         try:
-            data = ast.literal_eval(row['value'])
+            data = decode(row['value'])
             if data is not None:
                 _mem_set(key, row['value'], duration)
                 return data
@@ -201,10 +235,26 @@ def get(function, duration, *args, **kwargs):
     result = function(*args, **kwargs)
     if result is None:
         return result
-    result_repr = repr(result)
+    try:
+        result_repr = encode(result)
+    except ValueError:  # a type marshal can't store; repr() as before
+        result_repr = repr(result)
     _cache_write(key, result_repr)
     _mem_set(key, result_repr, duration)
     return result
+
+
+def is_cached(function, duration, *args, **kwargs):
+    """True when get() with these arguments would be answered from the cache (no request)."""
+    key = _hash_function(function, args, kwargs)
+    if 'key' in kwargs:
+        key += kwargs.pop('key')
+    if _window.getProperty(_MEM_PREFIX + key):
+        return True
+    row = cache_get(key)
+    return bool(row) and is_cache_valid(row['date'], duration)
+
+
 
 
 def remove(function, *args, **kwargs):
@@ -350,10 +400,12 @@ def get_show_meta(mal_id):
 def update_show_meta(mal_id, meta_ids, art):
     with SQL(control.malSyncDB) as cur:
         cur.execute('PRAGMA foreign_keys=OFF')
-        cur.execute(
-            'REPLACE INTO shows_meta (mal_id, meta_ids, art) VALUES (?, ?, ?)',
-            (mal_id, pickle.dumps(meta_ids), pickle.dumps(art)))
-        cur.execute('PRAGMA foreign_keys=ON')
+        try:
+            cur.execute(
+                'REPLACE INTO shows_meta (mal_id, meta_ids, art) VALUES (?, ?, ?)',
+                (mal_id, pickle.dumps(meta_ids), pickle.dumps(art)))
+        finally:
+            cur.execute('PRAGMA foreign_keys=ON')  # the connection is shared for the rest of the run
         cur.connection.commit()
 
 
@@ -381,11 +433,13 @@ def get_show_data(mal_id):
 def update_show_data(mal_id, data, last_updated=''):
     with SQL(control.malSyncDB) as cur:
         cur.execute('PRAGMA foreign_keys=OFF')
-        cur.execute(
-            'REPLACE INTO show_data '
-            '(mal_id, data, last_updated) VALUES (?, ?, ?)',
-            (mal_id, pickle.dumps(data), last_updated))
-        cur.execute('PRAGMA foreign_keys=ON')
+        try:
+            cur.execute(
+                'REPLACE INTO show_data '
+                '(mal_id, data, last_updated) VALUES (?, ?, ?)',
+                (mal_id, pickle.dumps(data), last_updated))
+        finally:
+            cur.execute('PRAGMA foreign_keys=ON')  # the connection is shared for the rest of the run
         cur.connection.commit()
 
 

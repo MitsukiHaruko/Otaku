@@ -72,8 +72,13 @@ def enabled_sources():
     return [source for source in SOURCES if control.getBool(source[1])]
 
 
-def apply_preferred(video_data):
-    """Add each enabled source's score to list items, in place."""
+def apply_preferred(video_data, fetch=True):
+    """
+    Add each enabled source's score to list items, in place.
+
+    fetch=False: only cached scores and AniList (one request for the whole list); the slow per-show
+    lookups (MAL, AniZip, mappings) are left for warm_missing() after the list is on screen.
+    """
     sources = enabled_sources()
     if not sources:
         return
@@ -91,7 +96,10 @@ def apply_preferred(video_data):
     if not shows and not episodes:
         return
 
-    budget = {'MAL': MAX_MAL_FETCHES, 'AniZip': MAX_ANIZIP_FETCHES, 'Mappings': MAX_MAPPING_FETCHES}
+    if fetch:
+        budget = {'MAL': MAX_MAL_FETCHES, 'AniZip': MAX_ANIZIP_FETCHES, 'Mappings': MAX_MAPPING_FETCHES}
+    else:
+        budget = {'MAL': 0, 'AniZip': 0, 'Mappings': 0}
     show_scores = {name: _show_scores(name, shows, budget) for name, _, for_shows, _ in sources if for_shows and shows}
     episode_scores = {name: _episode_scores(name, episodes, budget) for name, _, _, for_episodes in sources if for_episodes and episodes}
 
@@ -106,6 +114,12 @@ def apply_preferred(video_data):
             found = {name: by_show[mal_id].get(number, (0, 0)) for name, by_show in episode_scores.items() if mal_id in by_show}
             # An episode's own rating may be the show's score (e.g. Next Up falls back to it), so it's never kept
             _set_scores(info, found, keep_from=())
+
+
+def warm_missing(video_data):
+    """Fetch the scores apply_preferred(fetch=False) had to leave out, into the cache for the next time
+    the list opens. Gets a copy of the list's items, taken before they were drawn."""
+    apply_preferred(video_data, fetch=True)
 
 
 def _set_scores(info, found, keep_from):
