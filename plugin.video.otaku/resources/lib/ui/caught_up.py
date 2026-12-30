@@ -17,12 +17,13 @@ every aired episode at some point, and episodes aired after that.
 import datetime
 import json
 import os
+import time
 
 from resources.lib.ui import control
 from resources.lib.ui.airing_info import cached_air_date
 
 _PATH = os.path.join(control.dataPath, 'caught_up.json')
-_WEEK = 7 * 24 * 3600
+WEEK = 7 * 24 * 3600
 _state = None
 
 
@@ -52,24 +53,26 @@ def _remember(mal_id, watched):
         pass
 
 
-def _parse_time(value):
-    """MAL's ISO 8601 updated_at as an aware datetime, or None."""
+def parse_time(value):
+    """MAL's ISO 8601 updated_at or AniList's Unix time as an aware datetime, or None."""
     try:
+        if isinstance(value, int):
+            return datetime.datetime.fromtimestamp(value, datetime.timezone.utc) if value else None
         parsed = datetime.datetime.fromisoformat(str(value).replace('Z', '+00:00'))  # no strptime: unreliable in Kodi
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError, OSError):
         return None
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=datetime.timezone.utc)
 
 
 def _aired_after_update(mal_id, watched, unwatched, updated_at, next_airing_at):
-    updated = _parse_time(updated_at)
+    updated = parse_time(updated_at)
     if updated is None:
         return False
     aired = cached_air_date(mal_id, watched + 1)
     if aired is not None:
         return aired > updated.astimezone().date()
     if unwatched == 1 and next_airing_at:
-        return next_airing_at - _WEEK > updated.timestamp()
+        return next_airing_at - WEEK > updated.timestamp()
     return False
 
 
@@ -91,3 +94,14 @@ def new_episodes(mal_id, watched, unwatched, updated_at=None, next_airing_at=Non
         _remember(mal_id, watched)
         return unwatched
     return 0
+
+
+def latest_aired(mal_id, number, next_airing_at=None):
+    """When the last aired episode, *number*, was broadcast (Unix time), or None.
+
+    A week before the next one, unless the show pauses; else by its cached air date.
+    """
+    if next_airing_at and next_airing_at - WEEK <= time.time():
+        return next_airing_at - WEEK
+    aired = cached_air_date(mal_id, number)
+    return int(datetime.datetime(aired.year, aired.month, aired.day).timestamp()) if aired else None

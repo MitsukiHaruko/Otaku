@@ -565,6 +565,15 @@ def get_unique_ids(anime_id, send_id):
             'imdb':       row.get('imdb_id'),
             'trakt':      row.get('trakt_id'),
         }
+def get_formats(mal_ids):
+    """{MAL ID: TV, MOVIE, OVA, ONA or SPECIAL} for the shows the mappings know"""
+    formats = {}
+    with SQL(control.mappingDB) as cur:
+        for start in range(0, len(mal_ids), 500):  # SQLite takes no more than 999 values at once
+            part = mal_ids[start:start + 500]
+            cur.execute(f"SELECT mal_id, anime_media_type FROM anime WHERE mal_id IN ({','.join('?' * len(part))})", part)
+            formats.update((row['mal_id'], row['anime_media_type']) for row in cur.fetchall())
+    return {mal_id: media_format for mal_id, media_format in formats.items() if media_format not in (None, 'UNKNOWN')}
 
 
 def get_mal_ids(anime_id, send_id):

@@ -1,7 +1,7 @@
 import random
 import pickle
 
-from resources.lib.ui import utils, client, control, get_meta, database, next_up
+from resources.lib.ui import airing_info, utils, client, control, get_meta, database, next_up
 from resources.lib.WatchlistFlavor.WatchlistFlavorBase import WatchlistFlavorBase
 from resources.lib.ui.divide_flavors import div_flavor
 
@@ -119,6 +119,8 @@ class AniListWLF(WatchlistFlavorBase):
             mediaId
             status
             progress
+            createdAt
+            updatedAt
             media {
                 id
                 idMal
@@ -132,6 +134,11 @@ class AniListWLF(WatchlistFlavorBase):
                 }
                 bannerImage
                 startDate {
+                    year,
+                    month,
+                    day
+                }
+                endDate {
                     year,
                     month,
                     day
@@ -170,8 +177,9 @@ class AniListWLF(WatchlistFlavorBase):
                         }
                     }
                 }
-                studios {
+                studios(isMain: true) {
                     edges {
+                        isMain
                         node {
                             name
                         }
@@ -203,6 +211,11 @@ class AniListWLF(WatchlistFlavorBase):
         name = "Next Page (%d)" % next_page
         return [utils.allocate_item(name, f'{base_url}?page={next_page}', True, False, [], 'next.png', {'plot': name}, fanart='next.png')]
 
+    @staticmethod
+    def _studios(res):
+        """The animation studios of a title. In a list AniList overlooks isMain: true, and names every company involved"""
+        return [edge['node'].get('name') for edge in (res.get('studios') or {}).get('edges') or [] if edge.get('isMain', True)]
+
     def process_status_view(self, query, variables, next_up, status, offset, page, cache_only=False):
         # Check for remote changes before using cache
         self._should_refresh_cache()
@@ -220,8 +233,9 @@ class AniListWLF(WatchlistFlavorBase):
         per_page = control.getInt('interface.perpage.watchlist') if paging_enabled else 0
         offset = int(offset) if offset else 0
 
-        # Check cache validity
-        if not is_watchlist_cache_valid(self._NAME, status):
+        # Check cache validity. What an earlier version of the add-on has kept lacks what this one asks for
+        kept = get_watchlist_cache(self._NAME, status, limit=1) if is_watchlist_cache_valid(self._NAME, status) else []
+        if not kept or 'createdAt' not in pickle.loads(kept[0]['data']):
             # Fetch all items from API and cache them
             r = client.post(self._URL, headers=self.__headers(), json_data={'query': query, 'variables': variables})
             results = r.json() if r else {}
@@ -409,9 +423,7 @@ class AniListWLF(WatchlistFlavorBase):
 
         # Genres and Studios
         genres = res.get('genres')
-        studios = None
-        if res.get('studios') and res['studios'].get('edges'):
-            studios = [s['node'].get('name') for s in res['studios']['edges']]
+        studios = self._studios(res) or None
 
         # Characters/Cast
         characters = None
@@ -472,6 +484,7 @@ class AniListWLF(WatchlistFlavorBase):
     @div_flavor
     def base_watchlist_status_view(self, res, mal_dub=None):
         progress = res['progress']
+        updated_at, created_at = res.get('updatedAt'), res.get('createdAt')
         res = res['media']
         anilist_id = res['id']
         mal_id = res.get('idMal')
@@ -495,11 +508,14 @@ class AniListWLF(WatchlistFlavorBase):
             'status': res.get('status'),
             'mediatype': 'tvshow',
             'country': [res.get('countryOfOrigin', '')],
-            'studio': [x['node'].get('name') for x in res['studios'].get('edges')]
+            'studio': self._studios(res)
         }
 
         if res['episodes'] != 0 and progress == res['episodes']:
             info['playcount'] = 1
+
+        info['lastplayed'] = self.last_watched(progress, updated_at)
+        info['dateadded'] = self.kodi_time(created_at)
 
         info['duration'] = control.safe_call(lambda: res.get('duration') * 60)
 
@@ -567,7 +583,20 @@ class AniListWLF(WatchlistFlavorBase):
             base['url'] = f'play_movie/{mal_id}/'
             base['info']['mediatype'] = 'movie'
             return utils.parse_view(base, False, True, dub)
-        return utils.parse_view(base, True, False, dub)
+        item = utils.parse_view(base, True, False, dub)
+        if item is not None:
+            nxt = res.get('nextAiringEpisode') or {}
+            airs_at = nxt.get('airingAt')
+            mal_number = airing_info.mal_episode_number(mal_id, nxt.get('episode'), airs_at)
+            item['properties'] = self.progress_properties(
+                mal_id, progress, res['episodes'], res.get('status'), nxt.get('episode'), airs_at, updated_at,
+                mal_number - nxt['episode'] if mal_number else 0)
+            anime_season = self.anime_season(start_date=res.get('startDate'))  # 'Fall 2026'
+            if anime_season:
+                item['properties']['AnimeSeason'] = anime_season
+            if control.getBool('widget.airing.info'):
+                item['properties'].update(airing_info.build_properties(mal_id, res, None, res['episodes']))
+        return item
 
     def get_watchlist_anime_entry(self, mal_id):
         query = '''

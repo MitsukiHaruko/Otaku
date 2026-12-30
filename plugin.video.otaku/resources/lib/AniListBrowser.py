@@ -671,7 +671,7 @@ class AniListBrowser(BrowserBase):
                             }
                         }
                     }
-                    studios {
+                    studios(isMain: true) {
                         edges {
                             node {
                                 name
@@ -775,7 +775,7 @@ class AniListBrowser(BrowserBase):
                             }
                         }
                     }
-                    studios {
+                    studios(isMain: true) {
                         edges {
                             node {
                                 name
@@ -838,7 +838,7 @@ class AniListBrowser(BrowserBase):
                     episodes
                     duration
                     status
-                    studios {
+                    studios(isMain: true) {
                       edges {
                         node {
                           name
@@ -934,7 +934,7 @@ class AniListBrowser(BrowserBase):
                   episodes
                   duration
                   status
-                  studios {
+                  studios(isMain: true) {
                     edges {
                       node {
                         name
@@ -1046,7 +1046,7 @@ class AniListBrowser(BrowserBase):
                         }
                     }
                 }
-                studios {
+                studios(isMain: true) {
                     edges {
                         node {
                             name
@@ -1134,7 +1134,7 @@ class AniListBrowser(BrowserBase):
                     }
                 }
             }
-            studios {
+            studios(isMain: true) {
                 edges {
                     node {
                         name
@@ -1514,7 +1514,7 @@ class AniListBrowser(BrowserBase):
                             }
                         }
                     }
-                    studios {
+                    studios(isMain: true) {
                         edges {
                             node {
                                 name

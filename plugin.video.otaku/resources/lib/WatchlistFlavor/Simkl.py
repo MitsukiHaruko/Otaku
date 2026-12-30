@@ -512,6 +512,8 @@ class SimklWLF(WatchlistFlavorBase):
             'user_rating': res['user_rating'],
             'last_added': res['added_to_watchlist_at'],
             'last_watched': res['last_watched_at'],
+            'lastplayed': self.last_watched(res.get('watched_episodes_count'), res['last_watched_at']),
+            'dateadded': self.kodi_time(res['added_to_watchlist_at']),
             'last_rated': res['user_rated_at'],
             'watched_episodes_count': res.get('watched_episodes_count'),
             'total_episodes_count': res.get('total_episodes_count')

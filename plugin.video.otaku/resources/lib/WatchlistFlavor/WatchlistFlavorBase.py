@@ -2,7 +2,7 @@ import pickle
 import random
 import time
 
-from resources.lib.ui import control, client, database, utils, next_up
+from resources.lib.ui import caught_up, control, client, database, utils, next_up
 
 
 class WatchlistFlavorBase:
@@ -551,3 +551,41 @@ class WatchlistFlavorBase:
         if total_eps and total_eps > 0:
             aired = min(aired, total_eps)
         return max(aired - (watched or 0), 0)
+
+    @staticmethod
+    def kodi_time(moment):
+        """A tracker's time the way Kodi writes one, or None. For a row's dateadded: when the title came onto the list, so skins
+        can sort by it. (MyAnimeList does not say that.)"""
+        moment = caught_up.parse_time(moment)
+        return moment.astimezone().strftime('%Y-%m-%d %H:%M:%S') if moment else None
+
+    @classmethod
+    def last_watched(cls, watched, updated_at):
+        """Kodi's lastplayed for a show's row, so skins can sort by it. updated_at: when the list entry changed last; with an
+        episode watched that is the time of the last one, give or take a new score."""
+        return cls.kodi_time(updated_at) if watched else None
+
+    @classmethod
+    def progress_properties(cls, mal_id, watched, total_eps, status, next_airing, next_airing_at, updated_at, mal_offset=0):
+        """Properties of a show's row: Kodi's own TV show progress, which skins already show (e.g. a 9 / 12 poster badge),
+        and NewEpisodes, aired since you last caught up, with LatestEpisode, when the last of them was on (Unix time).
+
+        mal_offset: how much further MAL counts than this list (see airing_info.mal_episode_number).
+        """
+        watched = watched or 0
+        if next_airing and next_airing_at and next_airing_at <= time.time():
+            next_airing, next_airing_at = next_airing + 1, next_airing_at + caught_up.WEEK  # aired since the list was cached
+        properties = {'WatchedEpisodes': watched}
+        if total_eps:
+            properties['TotalEpisodes'] = total_eps
+        unwatched = cls.unwatched_aired(watched, total_eps, status, next_airing)
+        if unwatched:
+            properties['UnWatchedEpisodes'] = unwatched  # aired but not watched: "x Unwatched"
+        known = unwatched if cls.aired_known(total_eps, status, next_airing) else None
+        new = caught_up.new_episodes(mal_id, watched and watched + mal_offset, known, updated_at, next_airing_at)
+        if new:
+            properties['NewEpisodes'] = new
+            latest = caught_up.latest_aired(mal_id, watched + mal_offset + new, next_airing_at)
+            if latest:
+                properties['LatestEpisode'] = latest
+        return properties

@@ -2,7 +2,7 @@ import time
 import random
 import pickle
 
-from resources.lib.ui import utils, client, control, get_meta, database, next_up, airing_info, caught_up
+from resources.lib.ui import utils, client, control, get_meta, database, next_up, airing_info
 from resources.lib.WatchlistFlavor.WatchlistFlavorBase import WatchlistFlavorBase
 from resources.lib.ui.divide_flavors import div_flavor
 
@@ -637,6 +637,7 @@ class MyAnimeListWLF(WatchlistFlavorBase):
             'duration': duration,     # Duration
             'country': country,       # Country
             'mediatype': 'tvshow',
+            'lastplayed': self.last_watched(eps_watched, res['list_status'].get('updated_at')),
         }
         if info_rating:
             info['rating'] = info_rating
@@ -693,21 +694,12 @@ class MyAnimeListWLF(WatchlistFlavorBase):
             return item
         item = utils.parse_view(base, True, False, dub)
         if item is not None:
-            # Kodi's own TV show progress properties, which skins already show (e.g. a 9 / 12 poster badge)
-            item['properties'] = {'WatchedEpisodes': eps_watched}
-            if anime_season:
-                item['properties']['AnimeSeason'] = anime_season
-            if eps:
-                item['properties']['TotalEpisodes'] = eps
             nxt = (anilist_res or {}).get('nextAiringEpisode') or {}
             next_airing = airing_info.mal_episode_number(mal_id, nxt.get('episode'), nxt.get('airingAt'))
-            unwatched = self.unwatched_aired(eps_watched, eps, status, next_airing)
-            if unwatched:
-                item['properties']['UnWatchedEpisodes'] = unwatched  # aired but not watched: "x Unwatched"
-            known = unwatched if self.aired_known(eps, status, next_airing) else None
-            new = caught_up.new_episodes(mal_id, eps_watched, known, res['list_status'].get('updated_at'), nxt.get('airingAt'))
-            if new:
-                item['properties']['NewEpisodes'] = new  # aired since you last caught up
+            item['properties'] = self.progress_properties(
+                mal_id, eps_watched, eps, status, next_airing, nxt.get('airingAt'), res['list_status'].get('updated_at'))
+            if anime_season:
+                item['properties']['AnimeSeason'] = anime_season
             if control.getBool('widget.airing.info'):
                 item['properties'].update(airing_info.build_properties(mal_id, anilist_res, res['node'].get('status'), eps))
         return item

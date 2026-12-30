@@ -582,6 +582,10 @@ def set_videotags(li, info):
         vinfo.setFirstAired(aired)
     if playcount := info.get('playcount'):
         vinfo.setPlaycount(playcount)
+    if lastplayed := info.get('lastplayed'):
+        vinfo.setLastPlayed(lastplayed)
+    if dateadded := info.get('dateadded'):
+        vinfo.setDateAdded(dateadded)
     if duration := info.get('duration'):
         vinfo.setDuration(duration)
     if code := info.get('code'):

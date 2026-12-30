@@ -626,6 +626,8 @@ class KitsuWLF(WatchlistFlavorBase):
             'status': status,
             'duration': duration,
             'country': country,
+            'lastplayed': self.last_watched(res['attributes'].get('progress'), res['attributes'].get('progressedAt')),
+            'dateadded': self.kodi_time(res['attributes'].get('createdAt')),
         }
         if info_rating:
             info['rating'] = info_rating

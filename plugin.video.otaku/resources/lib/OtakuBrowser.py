@@ -630,7 +630,7 @@ class OtakuBrowser(BrowserBase):
                   }
                 }
               }
-              studios {
+              studios(isMain: true) {
                 edges {
                   node {
                     name
@@ -742,6 +742,14 @@ class OtakuBrowser(BrowserBase):
 
         return self.process_otaku_view(genres, base_plugin_url, page)
 
+    def titles_of(self, mal_res, anilist_res):
+        """(the title in the language of the settings, the Japanese one, the English one). MAL's lists of related and of
+        recommended titles only have the Japanese one: AniList knows the other."""
+        mal_res, anilist = mal_res or {}, (anilist_res or {}).get('title') or {}
+        name = mal_res.get('title') or mal_res.get('name') or anilist.get('romaji')
+        ename = mal_res.get('title_english') or anilist.get('english')
+        return (ename if self.title_lang == 'title_english' else name) or name or ename, name, ename
+
     @div_flavor
     def base_otaku_view(self, mal_res, anilist_res=None, completed=None, mal_dub=None):
         """
@@ -759,14 +767,7 @@ class OtakuBrowser(BrowserBase):
         show_meta = database.get_show_meta(mal_id)
         kodi_meta = pickle.loads(show_meta.get('art')) if show_meta else {}
 
-        title = None
-        if mal_res:
-            title = mal_res.get('name') or mal_res.get(self.title_lang) or mal_res.get('title')
-        if not title and anilist_res:
-            title = anilist_res['title'].get(self.title_lang) or anilist_res['title'].get('romaji')
-        if title is None:
-            title = ''
-
+        title = self.titles_of(mal_res, anilist_res)[0] or ''
         if mal_res and mal_res.get('relation'):
             title += ' [I]%s[/I]' % control.colorstr(mal_res['relation'], 'limegreen')
         elif anilist_res and anilist_res.get('relationType'):
@@ -950,26 +951,8 @@ class OtakuBrowser(BrowserBase):
         if not mal_id:
             return
 
-        title_userPreferred = None
-        name = None
-        ename = None
-        titles = None
-        if mal_res:
-            title_userPreferred = mal_res.get(self.title_lang) or mal_res.get('title')
-            name = mal_res.get('title')
-            ename = mal_res.get('title_english')
-        if (not title_userPreferred or not name) and anilist_res:
-            title_userPreferred = anilist_res['title'].get(self.title_lang) or anilist_res['title'].get('romaji')
-            name = anilist_res['title'].get('romaji')
-            ename = anilist_res['title'].get('english')
-        if name and ename:
-            titles = f"({name})|({ename})"
-        elif name:
-            titles = f"({name})"
-        elif ename:
-            titles = f"({ename})"
-        else:
-            titles = ''
+        title_userPreferred, name, ename = self.titles_of(mal_res, anilist_res)
+        titles = '|'.join(f'({title})' for title in (name, ename) if title)
 
         start_date = None
         if mal_res and mal_res.get('aired') and mal_res['aired'].get('from'):
@@ -1087,6 +1070,8 @@ class OtakuBrowser(BrowserBase):
         except Exception:
             pass
 
+        if mal_res and 'status' not in mal_res and (stored := database.get_show(mal_id)):  # an entry of such a list: what it lacks stays
+            kodi_meta = {**control.safe_call(pickle.loads, stored['kodi_meta'], default={}), **{key: value for key, value in kodi_meta.items() if value}}
         database.update_show(mal_id, pickle.dumps(kodi_meta))
 
     def update_genre_settings(self):
