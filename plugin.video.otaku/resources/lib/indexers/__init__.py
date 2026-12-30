@@ -5,13 +5,15 @@ from functools import partial
 from resources.lib import endpoints
 from resources.lib.ui import database, control, utils
 
+TRACKER_WAIT = 3  # seconds an episode list waits for the tracker
+
 
 def get_eps_watched(mal_id, kodi_meta):
     """Episodes watched, for marking an episode list.
 
     With ``interface.watchlist.data`` on, the tracker's count wins over the local copy, so progress
     made on another device shows here too. The local copy is updated to match and is used when no
-    tracker has the show.
+    tracker has the show, or when it doesn't answer in time.
     """
     eps_watched = kodi_meta.get('eps_watched')
     if not control.getBool('interface.watchlist.data'):

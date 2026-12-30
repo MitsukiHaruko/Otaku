@@ -1,5 +1,7 @@
 import datetime
 import pickle
+import statistics
+import time
 
 from resources.lib.ui import control, database, utils
 
@@ -179,6 +181,19 @@ def title_search_url(mal_id):
     return f'play_movie/{mal_id}/?title_search=1'
 
 
+def _anizip_details(mal_id):
+    """{episode: (title, plot, image, air date)} from AniZip, or None when the request failed (so it isn't cached)."""
+    from resources.lib.indexers.anizip import ANIZIPAPI
+    result = control.safe_call(ANIZIPAPI().get_anime_info, mal_id, log_msg='AniZip details failed')
+    if not result:
+        return None
+    details = {}
+    for number, ep in (result.get('episodes') or {}).items():
+        if number.isdigit():
+            details[int(number)] = ((ep.get('title') or {}).get('en'), ep.get('overview') or ep.get('summary'), ep.get('image'), ep.get('airDate') or ep.get('airdate'))
+    return details
+
+
 def _anidb_details(mal_id):
     """{episode: (title, plot, image, air date)} from AniDB, or None when it has no episodes."""
     from resources.lib.indexers.anidb import ANIDBAPI
@@ -188,6 +203,18 @@ def _anidb_details(mal_id):
             for ep in episodes} or None
 
 
+def _episode_gaps(number, info, image):
+    """Which of title, plot and image a stored episode lacks."""
+    gaps = []
+    if info.get('title') in (None, '', f'Episode {number}'):
+        gaps.append('title')
+    if info.get('plot') in (None, '', 'No plot available'):
+        gaps.append('plot')
+    if not image.get('thumb') or image.get('thumb') == image.get('poster'):
+        gaps.append('image')
+    return gaps
+
+
 def _describe_by_show(episodes, plot):
     """Show the show's description, marked as such, for episodes without their own. Not stored, so a real one can follow."""
     if not plot or control.getBool('interface.cleantitles'):
@@ -195,6 +222,17 @@ def _describe_by_show(episodes, plot):
     for episode in episodes or []:
         if episode and episode['info'].get('plot') in (None, '', 'No plot available'):
             episode['info']['plot'] = f'[I]{control.lang(30553)}[/I][CR]{plot}'
+
+
+def _apply_details(episode, found):
+    if 'title' in found:
+        episode['name'] = episode['info']['title'] = found['title']
+    if 'plot' in found:
+        episode['info']['plot'] = found['plot']
+    if 'aired' in found:
+        episode['info']['aired'] = found['aired']
+    if 'image' in found:
+        episode['image']['icon'] = episode['image']['thumb'] = found['image']
 
 
 def _fill_backgrounds(episodes, show_meta):
