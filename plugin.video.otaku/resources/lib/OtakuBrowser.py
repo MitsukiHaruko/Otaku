@@ -348,12 +348,21 @@ class OtakuBrowser(BrowserBase):
         base_plugin_url = f"{prefix}?page=%d" if prefix else "relations?page=%d"
         return self.process_otaku_view(relations, base_plugin_url, page)
 
+    def get_more_like_this(self, mal_id, most):
+        """Related titles and then recommended ones, none twice, None if nobody answered. MyAnimeList's; where it has only a few, as for
+        new titles, AniList's as well."""
+        found = self._mal_more_like_this(self.get_mal_base_res, mal_id, most)
+        if len(found or []) < min(most, 18):
+            from resources.lib.AniListBrowser import AniListBrowser
+            others = database.get(AniListBrowser().get_like_ids, 24, mal_id)
+            found = found if others is None else self._each_once((found or []) + others, 'mal_id', mal_id)[:most]
+        return found and self.process_otaku_view({'data': found}, '', 1)
+
     def get_watch_order(self, mal_id):
         mal_ids = self.get_watch_order_ids(mal_id)
         if not mal_ids:
             return mal_ids
         watch_order_list = []
-        get_meta.collect_meta([{'mal_id': mid} for mid in mal_ids])
 
         retry_limit = 3
         fetched = 0
@@ -373,6 +382,7 @@ class OtakuBrowser(BrowserBase):
                 retries += 1
                 control.sleep(int(100 * retries))
 
+        get_meta.collect_meta(watch_order_list)
         mapfunc = partial(self.base_otaku_view, completed=self.open_completed())
         return list(map(mapfunc, watch_order_list))
 
@@ -750,6 +760,10 @@ class OtakuBrowser(BrowserBase):
         ename = mal_res.get('title_english') or anilist.get('english')
         return (ename if self.title_lang == 'title_english' else name) or name or ename, name, ename
 
+    @staticmethod
+    def genres_of(mal_res, anilist_res):
+        return utils.genres_of([x['name'] for x in (mal_res or {}).get('genres') or []], (anilist_res or {}).get('genres')) or None
+
     @div_flavor
     def base_otaku_view(self, mal_res, anilist_res=None, completed=None, mal_dub=None):
         """
@@ -782,9 +796,7 @@ class OtakuBrowser(BrowserBase):
             desc = desc.replace('\n', '')
             plot = desc
 
-        genre = [x['name'] for x in mal_res.get('genres', [])] if mal_res else None
-        if not genre and anilist_res:
-            genre = anilist_res.get('genres')
+        genre = self.genres_of(mal_res, anilist_res)
 
         studio = [x['name'] for x in mal_res.get('studios', [])] if mal_res else None
         if not studio and anilist_res:
@@ -992,9 +1004,7 @@ class OtakuBrowser(BrowserBase):
         if not duration and anilist_res and 'duration' in anilist_res and anilist_res['duration'] is not None:
             duration = anilist_res['duration'] * 60
 
-        genre = [x['name'] for x in mal_res.get('genres', [])] if mal_res else None
-        if not genre and anilist_res:
-            genre = anilist_res.get('genres')
+        genre = self.genres_of(mal_res, anilist_res)
 
         studio = [x['name'] for x in mal_res.get('studios', [])] if mal_res else None
         if not studio and anilist_res and anilist_res.get('studios'):

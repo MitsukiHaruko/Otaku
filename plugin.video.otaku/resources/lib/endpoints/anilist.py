@@ -65,7 +65,7 @@ class Anilist:
                   }
                 }
               }
-              studios {
+              studios(isMain: true) {
                 edges {
                   node {
                     name

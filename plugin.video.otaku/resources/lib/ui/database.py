@@ -571,6 +571,21 @@ def _anizip_mappings(mal_id):
     return mapping
 
 
+def get_newest_mappings(mal_id):
+    """The mappings of a title, completed with what AniZip knows if they are from before it was known what it belongs to."""
+    row = get_mappings(mal_id, 'mal_id', fallback=False)
+    return row if row.get('thetvdb_id') else {**row, **(get(_anizip_mappings, 24, int(mal_id)) or {})}
+
+
+def get_parts(thetvdb_id):
+    """The mappings of all titles TheTVDB has as one show: its seasons, films and specials."""
+    if not str(thetvdb_id).isdigit():  # what stands alone has its kind there: movie, OVA, tv special
+        return []
+    with SQL(control.mappingDB) as cur:
+        cur.execute('SELECT * FROM anime WHERE thetvdb_id=? AND mal_id IS NOT NULL', (int(thetvdb_id),))
+        return cur.fetchall()
+
+
 def get_unique_ids(anime_id, send_id):
     with SQL(control.mappingDB) as cur:
         cur.execute(
@@ -592,6 +607,8 @@ def get_unique_ids(anime_id, send_id):
             'imdb':       row.get('imdb_id'),
             'trakt':      row.get('trakt_id'),
         }
+
+
 def get_formats(mal_ids):
     """{MAL ID: TV, MOVIE, OVA, ONA or SPECIAL} for the shows the mappings know"""
     formats = {}

@@ -62,6 +62,18 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         """True for a window that shows nothing, so Kodi's busy spinner should stay up while it works."""
         return False
 
+    def _banner_behind(self):
+        """The banner of the page the window opens over, if that is about the same title: the background stays as it is
+        then, instead of changing to another banner of the title and back again. A skin whose page shows another one than
+        the list's entry has says which: property otaku.banner.<MAL id> of the home window."""
+        if not self._mal_id:
+            return ''
+        shown = control.getGlobalProp(f'otaku.banner.{self._mal_id}')
+        if not shown:
+            selected, banner = control.info_labels('ListItem.UniqueID(mal_id)', 'ListItem.Art(fanart)')
+            shown = banner if selected == str(self._mal_id) else ''
+        return shown
+
     def _set_window_properties(self):
         """Set window properties in a single method to reduce overhead"""
         # Handle thumb with caching
@@ -81,6 +93,8 @@ class BaseWindow(xbmcgui.WindowXMLDialog):
         fanart = self.item_information.get('fanart')
         if not fanart or not artwork_fanart_enabled:
             fanart = control.OTAKU_FANART
+        elif behind := self._banner_behind():
+            fanart = _artwork_cache[f"fanart_{self._mal_id}"] = behind  # for the next window as well: over this one it can't see the page
         else:
             if isinstance(fanart, list):
                 cache_key = f"fanart_{self._mal_id}"

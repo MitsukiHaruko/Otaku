@@ -3,7 +3,7 @@ import pickle
 import statistics
 import time
 
-from resources.lib.ui import control, database, utils
+from resources.lib.ui import control, database, extras, utils
 
 FINISHED = ('FINISHED', 'Finished Airing')
 AIRING = ('RELEASING', 'Currently Airing')
@@ -61,48 +61,34 @@ def get_anime_init(mal_id):
         if not show_meta or not show:
             return [], 'episodes'
 
-    if control.getBool('override.meta.api'):
-        # Import only the specified indexer when override is enabled
-        meta_api = control.getSetting('meta.api')
-        if meta_api == 'simkl':
-            from resources.lib.indexers import simkl
-            data = simkl.SIMKLAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'anizip':
-            from resources.lib.indexers import anizip
-            data = anizip.ANIZIPAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'jikanmoe':
-            from resources.lib.indexers import jikanmoe
-            data = jikanmoe.JikanAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'anidb':
-            from resources.lib.indexers import anidb
-            data = anidb.ANIDBAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'kitsu':
-            from resources.lib.indexers import kitsu
-            data = kitsu.KitsuAPI().get_episodes(mal_id, show_meta)
-        elif meta_api == 'otaku':
-            from resources.lib.indexers import otaku
-            data = otaku.OtakuAPI().get_episodes(mal_id, show_meta)
-        else:
-            data = None
-    else:
-        # Fallback chain - import indexers one by one as needed
-        from resources.lib.indexers import simkl
-        data = simkl.SIMKLAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import anizip
-            data = anizip.ANIZIPAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import jikanmoe
-            data = jikanmoe.JikanAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import anidb
-            data = anidb.ANIDBAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            from resources.lib.indexers import kitsu
-            data = kitsu.KitsuAPI().get_episodes(mal_id, show_meta)
-        if not data:
-            data = []
+    lengths = extras.ask(f'episode_lengths_{int(mal_id)}', _anizip_lengths, mal_id, LENGTHS_HOURS)
+    disc = extras.ask(f'disc_{int(mal_id)}', _film_disc, mal_id, DISC_HOURS)
+    data = _find_episodes(mal_id, show, show_meta)
+    from resources.lib.ui import artwork_sources
+    kodi_meta = control.safe_call(pickle.loads, show['kodi_meta'], default={}) or {}
+    for episode in filter(None, data or []):
+        if episode['info'].get('tvshowtitle'):  # stored with the name the show had then, maybe in another language
+            episode['info']['tvshowtitle'] = kodi_meta.get('title_userPreferred') or episode['info']['tvshowtitle']
+    adult = artwork_sources.is_adult(kodi_meta)
+    control.safe_call(_fill_episode_gaps, mal_id, data, _anizip_details, wait=DETAILS_WAIT, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
+    if adult:
+        from resources.lib.ui import get_meta
+        if not any(row['anidb_ep_id'] for row in database.get_episode_list(mal_id)):  # else AniDB's details are there already
+            control.safe_call(_fill_episode_gaps, mal_id, data, _anidb_details, log_msg=f'Filling episode gaps failed for MAL {mal_id}')
+        control.safe_call(_fill_episode_gaps, mal_id, data, get_meta.adult_episode_details, dates_required=True,
+                          log_msg=f'Filling adult episode gaps failed for MAL {mal_id}')
+        _describe_by_show(data, kodi_meta.get('plot'))
     _fill_backgrounds(data, show_meta)
+    until = time.monotonic() + EXTRAS_WAIT
+    control.safe_call(_add_lengths, data, kodi_meta, lengths(until), log_msg=f'Lengths of the episodes failed for MAL {mal_id}')
+    if picture := disc(until).get('url'):
+        for episode in filter(None, data or []):
+            episode['image']['discart'] = picture
+    if kodi_meta.get('episodes') == 1 and len(data or []) == 1 and data[0] and data[0]['url'].startswith('play/'):
+        # The address it has in every other list: it plays as the film it is, and shows how far that has been watched
+        data[0]['url'] = f'play_movie/{mal_id}/'
+        # The entry is the film itself: its rating is the film's, which no source has as that of an episode
+        data[0]['info'].update(rating=kodi_meta.get('rating'), is_show=True)
     return data, 'episodes'
 
 
@@ -123,6 +109,36 @@ def _episodes_from(source, mal_id, show_meta):
     else:
         return []
     return api().get_episodes(mal_id, show_meta)
+
+
+def _find_episodes(mal_id, show, show_meta):
+    """Episodes from the first source that has any, else the stored or plainly numbered ones."""
+    from resources.lib.ui import artwork_sources
+    kodi_meta = control.safe_call(pickle.loads, show['kodi_meta'], default={}) or {}
+    if control.getBool('override.meta.api'):
+        sources = [control.getSetting('meta.api')]
+    elif artwork_sources.is_adult(kodi_meta):
+        # AniDB knows nearly every adult title; the other lists are often incomplete or of another show
+        sources = ['anidb', 'simkl', 'anizip', 'jikanmoe', 'kitsu']
+    else:
+        sources = ['simkl', 'anizip', 'jikanmoe', 'anidb', 'kitsu']
+
+    stored = database.get_episode_list(mal_id)
+    cache_key = f'no_episodes_{mal_id}_{"_".join(sources)}'
+    if not stored:
+        checked = database.cache_get(cache_key)
+        if checked and database.is_cache_valid(checked['date'], NO_EPISODES_HOURS):
+            return _numbered_episodes(mal_id, kodi_meta, show_meta)
+    for source in sources:
+        # A source that is down or sends something unexpected must not keep the others from being asked
+        data = control.safe_call(_episodes_from, source, mal_id, show_meta, default=[], log_msg=f'{source} episodes failed for MAL {mal_id}')
+        if data:
+            return data
+    if stored:
+        from resources.lib import indexers
+        return indexers.process_episodes(stored, kodi_meta.get('eps_watched'))
+    database.cache_insert(cache_key, '1')
+    return _numbered_episodes(mal_id, kodi_meta, show_meta)
 
 
 def _numbered_episodes(mal_id, kodi_meta, show_meta):
@@ -215,6 +231,42 @@ def _episode_gaps(number, info, image):
     return gaps
 
 
+def _fill_episode_gaps(mal_id, episodes, source, dates_required=False, wait=None):
+    """Add titles, descriptions and images the episode source lacked to the stored and the listed episodes.
+
+    source(mal_id) returns {episode: (title, plot, image, air date)}. With dates_required only episodes
+    with the same air date count, for a source whose show was found by its title.
+    """
+    rows = {}
+    for row in database.get_episode_list(mal_id) if episodes else []:
+        stored = pickle.loads(row['kodi_meta'])
+        if gaps := _episode_gaps(row['number'], stored['info'], stored['image']):
+            rows[row['number']] = (row, stored, gaps)
+    if not rows:
+        return
+    details = extras.within(wait, database.get, source, EPISODE_DETAILS_HOURS, int(mal_id)) or {}
+    listed = {ep['info']['episode']: ep for ep in episodes if ep}
+    for number, (row, stored, gaps) in rows.items():
+        title, plot, image, aired = details.get(number) or (None,) * 4
+        dates = _date_part(stored['info'].get('aired')), _date_part(aired)
+        if not all(dates):
+            if dates_required:
+                continue
+        elif abs((dates[0] - dates[1]).days) > 3:
+            continue  # numbered differently there: these are the details of another episode
+        found = {key: value for key, value in (('title', title), ('plot', plot), ('image', image)) if value and key in gaps}
+        if aired and not dates[0]:
+            found['aired'] = aired[:10]
+        if not found:
+            continue
+        _apply_details(stored, found)
+        database.update_episode(mal_id, row['season'], number, row['last_updated'], pickle.dumps(stored), row['filler'], row['anidb_ep_id'])
+        if number in listed:
+            if control.getBool('interface.cleantitles') and listed[number]['info'].get('playcount') != 1:
+                found = {key: value for key, value in found.items() if key in ('image', 'aired')}  # titles and plots are hidden
+            _apply_details(listed[number], found)
+
+
 def _describe_by_show(episodes, plot):
     """Show the show's description, marked as such, for episodes without their own. Not stored, so a real one can follow."""
     if not plot or control.getBool('interface.cleantitles'):
@@ -249,8 +301,62 @@ def _fill_backgrounds(episodes, show_meta):
             episode['image']['fanart'] = art['fanart']
 
 
-def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False):
-    from resources.lib import pages
+def _anizip_lengths(mal_id):
+    """{'usual': minutes most episodes have, 'odd': {episode: minutes} of those much longer or shorter}, or None when the
+    request failed.
+
+    AniZip has two sources: TheTVDB (to the minute, but some of its episodes are two in one) and AniDB (in steps of five).
+    An episode only counts as different if both say so."""
+    from resources.lib.indexers.anizip import ANIZIPAPI
+    result = ANIZIPAPI().get_anime_info(mal_id)
+    if not result:
+        return None
+    episodes = {int(number): (ep.get('runtime'), ep.get('length')) for number, ep in (result.get('episodes') or {}).items() if number.isdigit()}
+    exact, rounded = (list(filter(None, column)) for column in zip(*episodes.values())) if episodes else ([], [])
+    usual, usual_rounded = (statistics.multimode(column)[0] if column else 0 for column in (exact, rounded))
+    odd = {}
+    for number, (minutes, steps) in episodes.items():
+        more, more_rounded = (minutes or usual) - usual, (steps or usual_rounded) - usual_rounded
+        if abs(more) >= 3 and (more * more_rounded > 0 or not steps):
+            odd[number] = minutes
+        elif not minutes and abs(more_rounded) >= 10:
+            odd[number] = steps
+    return {'usual': usual or usual_rounded, 'odd': odd}
+
+
+def _film_disc(mal_id):
+    """{'url': the picture of the disc a film came on, or ''}, or None when the request failed. Series have none."""
+    from resources.lib.endpoints import fanart
+    ids = database.get_mappings(mal_id, 'mal_id', fallback=False)
+    if not ids or ids['global_media_type'] != 'movie' or not ids['themoviedb_id']:
+        return {'url': ''}
+    picture = fanart.get_disc(ids['themoviedb_id'])
+    return None if picture is None else {'url': picture}
+
+
+def _add_lengths(episodes, kodi_meta, lengths):
+    """Give episodes their length, so skins can say when one would end, and mark those that are not out yet.
+
+    An episode has the show's usual length unless its own is known to differ (property LengthDiffers if it is by much). Not
+    stored with the episode: for a new show all of this can still change."""
+    usual = kodi_meta.get('duration') or 60 * lengths.get('usual', 0)
+    today = datetime.date.today()
+    for episode in episodes or []:
+        if not episode:
+            continue
+        if usual:
+            episode['info']['duration'] = usual
+        minutes = lengths.get('odd', {}).get(episode['info'].get('episode'))
+        if minutes and len(episodes) > 1:
+            episode['info']['duration'] = 60 * minutes
+            if abs(60 * minutes - (usual or 0)) >= ODD_LENGTH:
+                episode.setdefault('properties', {})['LengthDiffers'] = 'true'
+        aired = _date_part(episode['info'].get('aired'))
+        if aired > today if aired else kodi_meta.get('status') in UPCOMING:
+            episode.setdefault('properties', {})['AiredUpcoming'] = 'true'  # as in Next Up
+
+
+def _search_args(mal_id, episode, media_type):
     if not (show := database.get_show(mal_id)):
         show = BROWSER.get_anime(mal_id)
     kodi_meta = pickle.loads(show['kodi_meta'])
@@ -268,7 +374,7 @@ def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False
     if mal_mapping and 'thetvdb_part' in mal_mapping:
         part = mal_mapping['thetvdb_part']
 
-    actionArgs = {
+    return {
         'query': kodi_meta['query'],
         'mal_id': mal_id,
         'episode': episode,
@@ -281,8 +387,36 @@ def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False
         'hints': hints,
     }
 
-    sources = pages.getSourcesHelper(actionArgs)
-    return sources
+
+def get_sources(mal_id, episode, media_type, rescrape=False, source_select=False, silent=False, only=None, starting=None):
+    """Search the enabled providers, or only the ones in `only`. A silent search shows no window; `starting` is the
+    busy sign shown instead (ui/starting.py)."""
+    from resources.lib import pages
+    args = _search_args(mal_id, episode, media_type)
+    args.update(rescrape=rescrape, source_select=source_select, silent=silent, only=only, starting=starting)
+    return pages.getSourcesHelper(args)
+
+
+_SETTLED_DAYS = 2  # new releases keep appearing at first, and a search is cached for hours
+
+
+def _is_settled(episode_data, show):
+    """True once an episode is out long enough for its releases to be there."""
+    aired = pickle.loads(episode_data['kodi_meta']).get('info', {}).get('aired')
+    try:
+        return datetime.date.fromisoformat(aired[:10]) <= datetime.date.today() - datetime.timedelta(days=_SETTLED_DAYS)
+    except (TypeError, ValueError):
+        return pickle.loads(show['kodi_meta']).get('status') in FINISHED
+
+
+def prefetch_sources(mal_id, episode):
+    """Search an episode's sources ahead of time, and fetch the stream link of the release it will play
+    with (ready_link). Returns the number of providers with results."""
+    episode_data, show = database.get_episode(mal_id, episode), database.get_show(mal_id)
+    if not (episode_data and show and _is_settled(episode_data, show)):
+        return 0
+    from resources.lib.ui import ready_link
+    return ready_link.prepare(mal_id, episode, _search_args(mal_id, episode, 'show'))
 
 
 # Lazy-loaded Next Up API instance

@@ -78,6 +78,8 @@ def getArt(meta_ids, mtype, limit=None):
                         logos.append(logo)
                 art['clearlogo'] = logos
     return art
+
+
 def pictures(meta_ids, mtype, season=None):
     """Every poster and background of a title (see artwork_sources.pictures): those of its season first, then the most liked ones.
     None if Fanart.tv couldn't be asked."""
@@ -94,3 +96,18 @@ def pictures(meta_ids, mtype, season=None):
     return found
 
 
+def get_disc(tmdb_id):
+    """Address of the picture of a film's disc: a Blu-ray rather than a DVD, in the title language rather than another one.
+
+    '' if Fanart.tv has none (it doesn't have any for series), None if it couldn't be asked."""
+    response = client.get(f'{baseUrl}/movies/{tmdb_id}', headers=headers)
+    if not response and response.status_code != 404:
+        return None
+    languages = [language, 'en', '00', '']
+
+    def rank(disc):
+        lang = disc.get('lang') or ''
+        return (0 if 'bluray' in (disc.get('disc_type') or '') else 1, languages.index(lang) if lang in languages else len(languages),
+                -control.safe_call(int, disc.get('likes'), default=0))
+    discs = sorted((disc for disc in control.safe_json(response).get('moviedisc') or [] if disc.get('url')), key=rank)
+    return discs[0]['url'] if discs else ''

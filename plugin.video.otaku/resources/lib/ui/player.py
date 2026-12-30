@@ -18,7 +18,7 @@ import pickle
 import service
 import json
 
-from resources.lib.ui import control, database, source_utils
+from resources.lib.ui import control, database, media, source_utils
 from resources.lib.endpoints import aniskip, anime_skip
 from resources.lib import indexers
 from resources.lib.windows.base_window import close_playback_windows
@@ -278,6 +278,7 @@ class WatchlistPlayer(player):
         self.vtag = self.getVideoInfoTag()
         self.media_type = self.vtag.getMediaType()
         self.total_time = int(self.getTotalTime())
+        control.safe_call(media.note, self.mal_id, log_msg='Badges')
 
         # Continue with the rest of the method after playback is confirmed
         unique_ids = database.get_unique_ids(self.mal_id, 'mal_id')
@@ -301,12 +302,6 @@ class WatchlistPlayer(player):
             control.setGlobalProp('otaku.menu.needs_refresh', 'true')
         else:
             control.log(f'Last watched unchanged ({current_mal_id}) - skipping updates')
-
-        # Continue with audio/subtitle setup which is needed immediately
-        if self.type not in ['embed', 'direct']:
-            self.setup_audio_and_subtitles()
-        elif self.provider in ['aniwave', 'hianime', 'anikoto']:
-            self.setup_audio_and_subtitles()
 
         # Handle different media types
         if self.episodes:

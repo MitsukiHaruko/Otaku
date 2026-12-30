@@ -325,6 +325,8 @@ class WatchlistFlavor:
             except Exception as e:
                 control.log(f'Failed to set score on {flavor.flavor_name}: {e}', 'warning')
                 results[flavor.flavor_name] = False
+        if any(results.values()):
+            _score_set(mal_id)
         return results
 
     @staticmethod
@@ -409,7 +411,10 @@ class WatchlistFlavor:
         """Set score on a specific flavor only."""
         flavor = WatchlistFlavor.get_flavor_by_name(flavor_name)
         if flavor:
-            return flavor.update_score(mal_id, score)
+            result = flavor.update_score(mal_id, score)
+            if result:
+                _score_set(mal_id)
+            return result
         return False
 
     @staticmethod
@@ -437,8 +442,13 @@ def _status_set(mal_id, status, results):
 def _deleted(mal_id):
     from resources.lib.ui import ready_link
     ready_link.forget(mal_id)
+    _score_set(mal_id)
 
 
+def _score_set(mal_id):
+    """The page of a title shows your score."""
+    from resources.lib.ui import about
+    about.you_changed(mal_id)
 
 
 # ==================== Retry Queue Helpers ====================

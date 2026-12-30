@@ -584,6 +584,13 @@ def browse(type_, heading, shares, mask=''):
 #  VideoTags - ListItem Metadata Builder
 # ═══════════════════════════════════════════════════════════════════════════
 
+def age_rating(text):
+    """The age a title is rated for, as short as skins expect it: "PG-13 - Teens 13 or older" is PG-13, and so is "pg_13". Some sites
+    were asked for the country instead (JP): that is no rating."""
+    rating = (text or '').split(' - ')[0].strip().upper().replace('_', '-')
+    return '' if rating == 'NONE' or len(rating) == 2 and rating.isalpha() and rating not in ('PG', 'RX') else rating
+
+
 def set_videotags(li, info):
     vinfo: xbmc.InfoTagVideo = li.getVideoInfoTag()
     if title := info.get('title') or info.get('title_userPreferred'):
@@ -594,6 +601,8 @@ def set_videotags(li, info):
         vinfo.setTvShowTitle(tvshow_title)
     if plot := info.get('plot'):
         vinfo.setPlot(plot)
+    if tagline := info.get('tagline'):
+        vinfo.setTagLine(tagline)
     if year := info.get('year'):
         vinfo.setYear(int(year))
     if premiered := info.get('premiered'):
@@ -602,7 +611,7 @@ def set_videotags(li, info):
         vinfo.setTvShowStatus(status)
     if genre := info.get('genre'):
         vinfo.setGenres(genre)
-    if mpaa := info.get('mpaa'):
+    if mpaa := age_rating(info.get('mpaa')):
         vinfo.setMpaa(mpaa)
     if rating := info.get('rating'):
         if isinstance(rating, dict):
@@ -686,7 +695,6 @@ def xbmc_add_dir(name, url, art, info, draw_cm, bulk_add, isfolder, isplayable, 
     # Check new artwork.fanart setting (inverted logic from old fanart_disable)
     if bulk_prefs is not None:
         artwork_fanart_enabled = bulk_prefs['artwork_fanart_enabled']
-        fanart_select_enabled = bulk_prefs['fanart_select_enabled']
         artwork_clearlogo_enabled = bulk_prefs['artwork_clearlogo_enabled']
         chosen = bulk_prefs['chosen']
     else:
@@ -1021,7 +1029,11 @@ def draw_items(video_data, content_type='', title_page=False, about=None, more=N
         xbmcplugin.addSortMethod(HANDLE, xbmcplugin.SORT_METHOD_NONE, "%H. %T", "%R | %P")
     elif content_type == 'tvshows':
         xbmcplugin.addSortMethod(HANDLE, xbmcplugin.SORT_METHOD_NONE, "%L", "%R")
-    xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=True)
+    # A title page is never kept in Kodi's cache: Kodi would show the cached copy when the title is opened again
+    # in the session, with old watched marks and without the jump to the next episode
+    if not _on_the_way.ends():
+        return
+    xbmcplugin.endOfDirectory(HANDLE, cacheToDisc=not title_page)
     #closeAllDialogs()
     if getBool('interface.viewtype'):
         xbmc.sleep(100)  # Delay so the directory is painted before changing view mode
@@ -1040,7 +1052,16 @@ def draw_items(video_data, content_type='', title_page=False, about=None, more=N
             elif content_type == 'episodes':
                 xbmc.executebuiltin('Container.SetViewMode(%d)' % get_view_type(getSetting('interface.episode.view')))
 
-    if content_type == "episodes" and getBool('general.smart.scroll.enable'):
+    if not for_videos() or title_page and not is_newest():
+        _run_after_directory()
+        return
+    if title_page:
+        safe_call(hold_properties, about or {}, log_msg='Title details')
+        if _overlaps and not safe_call(_came_through, count, content_type, default=True, log_msg='Overlapping lists'):
+            _run_after_directory()
+            return
+    # Not under the Play Next bar: the jump's builtins go to the dialog on top and take its focus
+    if content_type == "episodes" and getBool('general.smart.scroll.enable') and not homeWindow.getProperty('otaku.playnextbar.open'):
         if getBool('interface.viewtype'):
             xbmc.sleep(150)  # View mode change can repaint the list; let infolabels settle
         wait_loop(50, 4500, f"plugin://{ADDON_ID}/animes", f'plugin://{ADDON_ID}/watchlist_to_ep',
@@ -1069,12 +1090,86 @@ def draw_items(video_data, content_type='', title_page=False, about=None, more=N
                 continue
             offset = 1 if all_items > total_ep else 0
             target_index = num_watched + offset
+            if target_index < all_items:
+                upcoming = (active_id, target_index, num_watched)
+            note = f'{sys.argv[0]}{sys.argv[2]} {num_watched}'
+            steps_on = steps_on and xbmc.getInfoLabel(f'Container({active_id}).CurrentItem') == str(num_watched)  # and it is still there
+            if title_page and not steps_on and current_window.getProperty('kaleido.placed') == note and not homeWindow.getProperty('kaleido.open.path'):
+                break  # loaded again, and nothing watched since: Kodi keeps the selection where it was
             if not (0 < target_index < all_items):
+                if homeWindow.getProperty('kaleido.open.path') and target_index == 0 and all_items > 1:
+                    _select(active_id, 0)  # nothing watched yet: an opened page starts at the top, not where it was left
+                    placed = (active_id, 0)
                 break
-            xbmc.executebuiltin('Action(firstpage)')
-            xbmc.sleep(50)
-            xbmc.executebuiltin(f'Control.SetFocus({active_id}, {target_index})')
+            # Loaded again while something else of the page has the focus, its tabs for one, or is about to get it from a Back that
+            # was noted meanwhile: that keeps it
+            focus = (not named or bool(homeWindow.getProperty('kaleido.open.path'))
+                     or not homeWindow.getProperty('kaleido.back') and current_window.getFocusId() in (0, active_id))
+            if title_page and num_watched:
+                # Start on the last watched episode, and move on to the next one once the page shows. The next one has
+                # to be in view already, or the list would scroll instead of the selection moving. By way of the first
+                # one and one further down the list always stands the same, with a few more episodes below the next one
+                if not steps_on:
+                    _select(active_id, 0, min(target_index + 4, all_items - 1), target_index - 1, focus=focus)
+                placed, slide = (active_id, target_index - 1), True
+                homeWindow.setProperty('kaleido.tpfrom', str(num_watched))  # its number, counted from 1
+            else:
+                _select(active_id, 0, target_index, focus=focus)
+                placed = (active_id, target_index)
             break
+    if title_page and is_newest():
+        if placed:
+            # Kodi carries out SetFocus on its own thread: wait until the selection really is there (a slow box
+            # takes longer), then for the list's scroll animation to end before the page is shown
+            list_id, position = placed
+            for _ in range(40):
+                if xbmc.getInfoLabel(f'Container({list_id}).CurrentItem') == str(position + 1 - offset):
+                    break
+                xbmc.sleep(50)
+        if upcoming:
+            _remember_next_banner(*upcoming)
+        rests_on = xbmc.getInfoLabel('Container.CurrentItem')
+        if homeWindow.getProperty('kaleido.open.path') and not slide and not (upcoming and rests_on == str(upcoming[1] + 1 - offset)):
+            homeWindow.setProperty('kaleido.tpto', rests_on)
+        xbmc.sleep(350)
+        if rest := safe_call(more, log_msg='Title details') if more else None:  # in time: the page appears with them
+            safe_call(hold_properties, {**about, **rest}, log_msg='Title details')
+        if not is_newest():  # Kodi has just begun to load the page again: that run goes on from here
+            _run_after_directory()
+            return
+        if placed and homeWindow.getProperty('kaleido.open.path') and xbmc.getInfoLabel(f'Container({list_id}).CurrentItem') != str(position + 1 - offset):
+            _select(list_id, position)  # moved under the cover: by a key, or by a second copy of the list that came in late
+            xbmc.sleep(350)
+        if slide:
+            # The list position the step below leads to. Skins can animate that one step while this is set; if the
+            # list scrolls instead, the position stays and there is nothing to animate
+            row = safe_call(int, xbmc.getInfoLabel(f'Container({list_id}).Position'), default=-2)
+            homeWindow.setProperty('kaleido.tpglide', str(row + 1))
+        homeWindow.setProperty('kaleido.tpready', '1')
+        homeWindow.clearProperty('kaleido.tpbusy')
+        videos = xbmcgui.Window(10025)  # a control must not outlive the variable of its window: Kodi crashes then
+        if slide:
+            # A moment on the last episode watched once the page has faded in, then on to the next one, unless
+            # the selection was moved meanwhile
+            xbmc.sleep(750)
+            for _ in range(200):  # is Kodi loading the page again? The run for that goes on from here, once it has begun
+                if not xbmc.getCondVisibility('Window.IsActive(busydialog)'):
+                    break
+                xbmc.sleep(50)
+            slide = (is_newest() and xbmcgui.getCurrentWindowId() == 10025
+                     and xbmc.getInfoLabel(f'Container({list_id}).CurrentItem') == str(position + 1 - offset))
+            if slide:
+                videos.getControl(list_id).selectItem(position + 1)  # that one, wherever the selection is once Kodi gets round to it
+        if note and is_newest() and holds_properties():
+            videos.setProperty('kaleido.placed', note)  # such a skin forgets it when the page is left
+        if slide:
+            xbmc.sleep(700)  # the skin's animation of the step
+        if is_newest():
+            homeWindow.clearProperty('kaleido.tpglide')
+            homeWindow.clearProperty('kaleido.tpfrom')
+    _run_after_directory()
+
+
 def _remember_next_banner(list_id, index, watched):
     """Keeps the banner of the open title page's next episode for the skin: after an episode, the watchlist row the
     title is opened from is behind for a while."""
@@ -1208,6 +1303,16 @@ def safe_json(response, default=None):
         return response.json()
     except (ValueError, AttributeError, TypeError):
         return default
+
+
+_ALIKE = str.maketrans('〈〉《》「」『』【】・｡', '‹›«»“”“”[]·.')
+
+
+def readable(text):
+    """Text from the web as Kodi's fonts can show it: plain letters for those in fancy dress, a star for the star emoji, no other
+    pictures."""
+    text = re.sub('[\uff01-\uff5e\U0001d400-\U0001d7ff]+', lambda found: unicodedata.normalize('NFKC', found.group()), text)
+    return re.sub('[\U00010000-\U0010ffff\ufe0f\u200b-\u200d]', '', text.replace('\u2b50', '★').replace('\u2764', '♥')).replace('\xa0', ' ').translate(_ALIKE)
 
 
 def safe_next(iterable, default=None):

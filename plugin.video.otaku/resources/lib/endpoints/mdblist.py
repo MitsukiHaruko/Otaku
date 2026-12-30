@@ -146,6 +146,24 @@ class MDBListAPI:
         except Exception:
             return {}
 
+    def get_scores(self, mal_id, tmdb_id='', kind='movie'):
+        """What a title (kind: movie or show) got on every site, as {'scores': {site: number}, 'awards': '...', 'revenue': dollars}.
+        Numbers are as MDBList gives them (IMDb, MAL and Letterboxd out of 10, the others out of 100). None if it didn't answer.
+        tmdb_id of a show: the show as a whole is asked for."""
+        if not self.api_key:
+            return {}
+        where, ids = ('tmdb/show', [str(tmdb_id)]) if kind == 'show' and tmdb_id else ('mal/any', [str(mal_id)])
+        response = client.post(f'{self.base_url}/{where}?apikey={self.api_key}', json_data={'ids': ids}, timeout=10)
+        found = control.safe_json(response)
+        if not isinstance(found, list):
+            return {} if response.status_code == 404 else None
+        # MDBList has the MAL id of some films at other ones too: the right one, else the one most people voted for
+        found = [film for film in found if isinstance(film, dict) and film.get('type') == kind] or [{}]
+        votes = {id(film): max([rating.get('votes') or 0 for rating in film.get('ratings') or []] or [0]) for film in found}
+        film = max(found, key=lambda film: (str((film.get('ids') or {}).get('tmdb')) == str(tmdb_id), votes[id(film)]))
+        scores = {rating['source']: rating['value'] for rating in film.get('ratings') or [] if rating.get('source') and rating.get('value')}
+        return {'scores': scores, 'awards': film.get('awards') or '', 'revenue': film.get('revenue') or 0}
+
     def get_single_rating(self, mal_id):
         """
         Get ratings for a single anime by MAL ID

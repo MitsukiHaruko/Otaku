@@ -194,6 +194,42 @@ def _parse_season(titles_list, roman=True):
     return 1, 'default'
 
 
+def named_season(titles):
+    """(season, part) as the title itself says it: 2nd Season, Part 2. 0 for what it doesn't say."""
+    season, source = _parse_season(titles)
+    part = next(filter(None, (_CONTINUATION_RE.search(title) for title in titles if title)), None)
+    return season if source == 'title' else 0, int(part.group(1) or part.group(2)) if part else 0
+
+
+def genres_of(*sites):
+    """What any of the sites sorts a title under: MyAnimeList often names two genres where AniList has four."""
+    genres = {genre for names in sites for genre in names or []}
+    if 'Thriller' in genres:  # MyAnimeList calls it that
+        genres.discard('Suspense')
+    return sorted(genres)
+
+
+# How a title is related to another one, the closest first: (the text for it, MyAnimeList's words and AniList's)
+RELATIONS = (
+    (30653, ('PREQUEL',)),
+    (30654, ('SEQUEL',)),
+    (30655, ('PARENT', 'PARENT STORY', 'FULL STORY')),
+    (30656, ('SIDE STORY',)),
+    (30657, ('SPIN OFF',)),
+    (30658, ('ALTERNATIVE', 'ALTERNATIVE VERSION', 'ALTERNATIVE SETTING')),
+    (30659, ('SUMMARY', 'COMPILATION', 'CONTAINS')),
+    (30660, ('CHARACTER',)),
+    (30661, ()),  # whatever else they call it
+)
+
+
+def relation(word):
+    """(how close, the number of the text) for a relation as MyAnimeList or AniList calls it."""
+    word = re.sub(r'[\s_-]+', ' ', word or '').upper()
+    place = next((place for place, (_, words) in enumerate(RELATIONS) if word in words), len(RELATIONS) - 1)
+    return place, RELATIONS[place][0]
+
+
 def get_season(titles_list, mal_id):
     mapped = _mapped_season(mal_id)
     if mapped is not None:

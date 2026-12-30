@@ -6,10 +6,10 @@ pagination, URL construction, HTTP helpers, and encoding.
 
 # -*- coding: utf-8 -*-
 import base64
+import concurrent.futures
 import re
 import urllib.parse
 
-from bs4 import BeautifulSoup
 from resources.lib.ui import client, control, database, utils
 
 
@@ -46,6 +46,30 @@ class BrowserBase(object):
     def get_watch_order_ids(mal_id):
         # The site blocks an address for hours after a few requests, so keep each answer for a week
         return database.get(BrowserBase._fetch_watch_order, 168, str(mal_id))
+
+    RELATED_MOST = 30  # of the titles in a list that has recommended ones, too
+
+    def _mal_more_like_this(self, ask, mal_id, most):
+        """What MyAnimeList says is related to a title, the closest first, and then what people recommend, none twice: its entries, with
+        the relation. None if it didn't answer. ask: the request of the browser."""
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            answers = list(executor.map(lambda what: database.get(ask, 24, f'{self._BASE_URL}/anime/{mal_id}/{what}'), ('relations', 'recommendations')))
+        if not any(answers):
+            return None
+        relations, recommendations = ((answer or {}).get('data') or [] for answer in answers)
+        related = [{**entry, 'relation': relation.get('relation')} for relation in relations for entry in relation.get('entry') or []
+                   if (entry.get('type') or '').lower() == 'anime']
+        related.sort(key=lambda entry: utils.relation(entry['relation'])[0])
+        return self._each_once(related[:self.RELATED_MOST] + [entry for item in recommendations if (entry := item.get('entry'))], 'mal_id', mal_id)[:most]
+
+    @staticmethod
+    def _each_once(titles, key, mal_id):
+        """The titles without the one they are listed for. Two people may recommend the same, or one that is related."""
+        found = {}
+        for title in titles:
+            if title.get(key) and str(title[key]) != str(mal_id):
+                found.setdefault(title[key], title)
+        return list(found.values())
 
     @staticmethod
     def handle_paging(hasnextpage, base_url, page):

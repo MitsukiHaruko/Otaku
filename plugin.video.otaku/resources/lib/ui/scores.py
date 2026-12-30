@@ -6,6 +6,7 @@ in settings, every list item gets a score from each of them:
 
 - Show rows (shows, movies) get each source's show score; episode rows (episode
   lists, Next Up) get each source's score for that episode, never the show's.
+  A movie's own page has one entry, which stands for the movie (is_show).
 - info['scores'] = {'MAL': 7.8, 'AniList': None, ...}, in settings order, which
   set_videotags exposes as ListItem.Property(Rating.MAL) and so on: "7.8", or
   "-" when the source has no score for it.
@@ -88,7 +89,7 @@ def apply_preferred(video_data, fetch=True):
         mal_id = str((info.get('UniqueIDs') or {}).get('mal_id') or '')
         if not mal_id.isdigit():
             continue
-        if info.get('mediatype') == 'episode':
+        if info.get('mediatype') == 'episode' and not info.get('is_show'):
             if control.safe_call(int, info.get('episode')):
                 episodes.setdefault(mal_id, []).append(info)
         else:

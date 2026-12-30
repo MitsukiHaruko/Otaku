@@ -24,6 +24,9 @@ import json
 import ast
 import sys
 import random
+import re
+import xbmc
+import xbmcplugin
 
 from resources.lib import MetaBrowser
 from resources.lib.ui import control, database, ready_link, release_memory, themes, tracks, trailers, utils
@@ -528,8 +531,129 @@ def open_anime_statistics(mal_id):
 @Route('animes/*')
 def ANIMES_PAGE(payload, params):
     mal_id, eps_watched = payload.rsplit("/")
-    anime_general, content = MetaBrowser.get_anime_init(mal_id)
-    control.draw_items(anime_general, content)
+    draw_episode_page(mal_id, f'animes/{payload}')
+
+
+def draw_episode_page(mal_id, route):
+    """Show a title's episodes. Without episode information, optionally go straight to a search by title."""
+    control.begin_title_page()
+    try:
+        _draw_episode_page(mal_id, route)
+    finally:
+        control.end_title_page()
+
+
+def _draw_episode_page(mal_id, route):
+    path = control.addon_url(route).rstrip('/')
+    # Only when the user opens the page: not for widgets, other apps or a refresh of the open page
+    auto_search = control.for_videos() and control.getBool('interface.title.search') and control.folder_path() != path
+    from resources.lib.ui import about  # here: most lists have no use for it
+    page = about.Page(mal_id)
+    items, content, no_episode_info = MetaBrowser.get_episode_page(mal_id)
+    show = _show_meta(mal_id)
+    if studio := show.get('studio'):
+        for item in filter(None, items or []):  # stored with the episodes, some long ago: every company that had a hand in it
+            item['info']['studio'] = studio
+    # The last entry of a title without episode information is none of them, but a search
+    told = _set_show_properties(mal_id, show, page, {'film.episodes': str(len(items) - 1)} if no_episode_info else {})
+    if age := told.get('film.badge.age'):  # the player's menu says the same
+        for item in filter(None, items or []):
+            item['info']['mpaa'] = age
+    control.draw_items(items, content, title_page=True, about=told, more=page.later)
+    if auto_search and no_episode_info and control.wait_for_folder(path) and control.is_newest():
+        control.execute(f'RunPlugin({control.addon_url(MetaBrowser.title_search_url(mal_id))})')
+    if (rest := page.later(wait=True)) and control.is_newest():
+        control.hold_properties({**told, **rest}, tries=1)
+
+
+def _show_meta(mal_id):
+    """The stored metadata of a title (plot, cast, ...), or {} when Otaku has none yet."""
+    try:
+        row = database.get_show(mal_id)
+        return pickle.loads(row['kodi_meta']) if row else {}
+    except Exception:
+        return {}
+
+
+def _name_after(mal_id, show=None):
+    """The name of a list that is about one title, for the line skins show above it."""
+    xbmcplugin.setPluginCategory(control.HANDLE, (show or _show_meta(mal_id)).get('title_userPreferred') or '')
+
+
+def _set_show_properties(mal_id, show, page, more):
+    """Title details for skins: the episode list carries episode plots, Container.Property(kaleido.plot) the title's.
+    page: what is told about it besides (ui/about.py), and more. Returns them (see control.hold_properties)."""
+    properties = {**control.safe_call(page.now, default={}, log_msg='Title details'), **more}
+    _name_after(mal_id, show)
+    if plot := show.get('plot', ''):
+        properties['kaleido.plot'] = plot
+    for name, value in properties.items():
+        xbmcplugin.setProperty(control.HANDLE, name, value)
+    return properties
+
+
+@Route('cast/*')
+def CAST(payload, params):
+    """The voice cast of a title as a list (name, character, photo), for skins."""
+    mal_id = _related_mal_id(payload)
+    items = []
+    for c in _show_meta(mal_id).get('cast', []) or []:
+        info = {'title': c.get('name', ''), 'plot': c.get('role', '')}
+        # a plain entry: selecting a person does nothing, instead of reloading this list
+        items.append(utils.allocate_item(c.get('name', ''), f'cast_member/{mal_id}', False, False, [], c.get('thumbnail', ''), info, poster=c.get('thumbnail', '')))
+    control.draw_items(_row_of(mal_id, items), 'actors')
+
+
+@Route('cast_member/*')
+def CAST_MEMBER(payload, params):
+    """Selecting a person in the cast list: nothing to open yet."""
+    return
+
+
+@Route('person/*')
+def PERSON(payload, params):
+    """What else someone made: person/<AniList id>/<voice or staff>."""
+    from resources.lib.AniListBrowser import AniListBrowser
+    staff_id, kind = (payload.strip('/').split('/') + ['voice'])[:2]
+    person = AniListBrowser().get_person(staff_id, kind == 'voice', int(params.get('page', 1)))
+    if person:
+        xbmcplugin.setPluginCategory(control.HANDLE, person['name'])
+        xbmcplugin.setProperty(control.HANDLE, 'person.name', person['name'])
+        xbmcplugin.setProperty(control.HANDLE, 'person.picture', person['picture'])
+    draw_related_titles(person and person['items'])
+
+
+@Route('title_reviews/*')
+def TITLE_REVIEWS(payload, params):
+    """What there is to read about a title, for skins: title_reviews/<MAL id>/<number of the one to come first, or about>."""
+    from resources.lib.ui import about
+    mal_id, first = (payload.strip('/').split('/') + ['1'])[:2]
+    items = []
+    # No two addresses are the same, in this list or another one: Kodi would select the entry it had before
+    for number, review in enumerate(about.read(mal_id, first), 1):
+        item = control.xbmcgui.ListItem(review['name'], review['score'], offscreen=True)
+        item.setArt({'thumb': review['picture']})
+        item.setProperties({**{key: review[key] for key in ('score', 'site', 'date', 'friend', 'spoiler', 'full')}, 'initial': review['name'][:1].upper()})
+        item.getVideoInfoTag().setPlot(review['text'])
+        items.append((control.addon_url(f'title_reviews/{mal_id}/{first}?n={number}'), item, False))
+    xbmcplugin.addDirectoryItems(control.HANDLE, items, len(items))
+    xbmcplugin.setContent(control.HANDLE, 'files')
+    xbmcplugin.endOfDirectory(control.HANDLE, cacheToDisc=False)
+
+
+@Route('sorted_under/*')
+def SORTED_UNDER(payload, params):
+    """What the pages of many titles say about them, for skins: sorted_under/<MAL id>,<MAL id>,... An entry for each title something is
+    known of, its properties are genres (with MyAnimeList's themes), directors and studios: names with a | between them."""
+    from resources.lib.ui import sorted_under
+    items = []
+    for mal_id, said in sorted_under.of_titles([number for number in payload.strip('/').split(',') if number.isdigit()]).items():
+        item = control.xbmcgui.ListItem(str(mal_id), offscreen=True)
+        item.setProperties({kind: '|'.join(names) for kind, names in said.items()})
+        items.append((control.addon_url(f'sorted_under/{mal_id}'), item, False))
+    xbmcplugin.addDirectoryItems(control.HANDLE, items, len(items))
+    xbmcplugin.setContent(control.HANDLE, 'files')
+    xbmcplugin.endOfDirectory(control.HANDLE, cacheToDisc=False)
 
 
 @Route('trailers_play/*')
@@ -553,9 +677,37 @@ def _related_mal_id(payload):
     return parts[1] if len(parts) > 1 else parts[0]
 
 
-def draw_related_titles(items):
-    if not items:
+_RELATION_TAG = re.compile(r'\s*\[I\]\[COLOR limegreen\](.*?)\[/COLOR\]\[/I\]')  # may have "(Dub)" behind it
+
+
+def _split_relation_tags(items):
+    # Kaleido Fuse shows the relation (Prequel, Sequel...) as a separate caption, so the title stays clean
+    for item in filter(None, items):
+        m = _RELATION_TAG.search(item.get('name') or '')
+        if not m:
+            continue
+        item['name'] = _RELATION_TAG.sub('', item['name'])
+        info = item.get('info') or {}
+        if info.get('title'):
+            info['title'] = _RELATION_TAG.sub('', info['title'])
+        info['tagline'] = m.group(1)
+        item['info'] = info
+
+
+def _row_of(mal_id, items):
+    """For skins that show a list beside others on the page of a title: whose it is. Kodi goes on showing the one of the title
+    before until this one has come"""
+    for item in filter(None, items or []):
+        item['properties'] = {**(item.get('properties') or {}), 'row.of': mal_id}
+    return items
+
+
+def draw_related_titles(items, silent=False):
+    """silent: no message when the list is empty (a skin shows the list next to others and says so itself)"""
+    if not items and not silent:
         control.notify(control.ADDON_NAME, control.lang(30557 if items is None else 30556))
+    elif xbmc.getSkinDir() == 'skin.kaleido.fuse':
+        _split_relation_tags(items)
     control.draw_items(items or [], 'tvshows')
 
 
@@ -564,7 +716,8 @@ def FIND_RECOMMENDATIONS(payload, params):
     mal_id = _related_mal_id(payload)
     page = int(params.get('page', 1))
     items = BROWSER.get_recommendations(mal_id, page)
-    draw_related_titles(items)
+    _name_after(mal_id)
+    draw_related_titles(_row_of(mal_id, items), params.get('silent') == '1')
     control.schedule_next_page_prefetch(
         items,
         lambda mid=mal_id, p=page + 1: BROWSER.get_recommendations(mid, p))
@@ -572,12 +725,44 @@ def FIND_RECOMMENDATIONS(payload, params):
 
 @Route('find_relations/*')
 def FIND_RELATIONS(payload, params):
-    draw_related_titles(BROWSER.get_relations(_related_mal_id(payload)))
+    mal_id = _related_mal_id(payload)
+    _name_after(mal_id)
+    draw_related_titles(_row_of(mal_id, BROWSER.get_relations(mal_id)), params.get('silent') == '1')
+
+
+MORE_TITLES = 48  # AniList tells about 50 in one answer
+
+
+@Route('more_like_this/*')
+def MORE_LIKE_THIS(payload, params):
+    """For skins: a title's related ones, the closest first, and then the recommended ones, as one list. The tagline says how one is
+    related. It comes at once: titles Otaku has never listed have no artwork then but their covers. The entries' property row.bare tells
+    that there are such ones, and with ?artwork=1 the list has all of it, which may take a while."""
+    from resources.lib.ui import get_meta
+    mal_id = _related_mal_id(payload)
+    get_meta.only_known = params.get('artwork') != '1'
+    items = [item for item in BROWSER.get_more_like_this(mal_id, MORE_TITLES) or [] if item]
+    _split_relation_tags(items)
+
+    def near(item):
+        related = item['info'].get('tagline')  # the others are in the order of how many people recommend them
+        return (utils.relation(related)[0], item['info'].get('year') or 9999) if related else (len(utils.RELATIONS), 0)
+    items.sort(key=near)
+    for item in items:
+        if related := item['info'].get('tagline'):
+            item['info']['tagline'] = control.lang(utils.relation(related)[1])
+    if get_meta.only_known and get_meta.any_missing([item['info']['UniqueIDs']['mal_id'] for item in items]):
+        for item in items:
+            item['properties'] = {'row.bare': '1'}
+    _name_after(mal_id)
+    control.draw_items(_row_of(mal_id, items), 'tvshows')
 
 
 @Route('watch_order/*')
 def WATCH_ORDER(payload, params):
-    draw_related_titles(BROWSER.get_watch_order(_related_mal_id(payload)))
+    mal_id = _related_mal_id(payload)
+    _name_after(mal_id)
+    draw_related_titles(BROWSER.get_watch_order(mal_id))
 
 
 @Route('anime_reviews/*')
@@ -648,11 +833,8 @@ def VIEW_REVIEW(payload, params):
 @Route('anime_statistics/*')
 def ANIME_STATISTICS(payload, params):
     parts = payload.strip('/').split('/')
-    if len(parts) >= 3:
-        mal_id = parts[-2]
-    elif len(parts) == 2:
-        mal_id = parts[-1]
-    else:
+    mal_id = parts[-2] if len(parts) >= 3 else parts[-1]  # of an episode, of a title, or the number alone, from a skin
+    if not mal_id.isdigit():
         control.notify(control.ADDON_NAME, control.lang(30463))
         return
     open_anime_statistics(mal_id)
@@ -1298,6 +1480,14 @@ def _play_episode(payload, params, starting):
     control.exit_code()
 
 
+@Route('prefetch_sources/*')
+def PREFETCH_SOURCES(payload, params):
+    """Runs in the background while the episode before is playing."""
+    mal_id, episode = payload.rsplit("/")
+    found = MetaBrowser.prefetch_sources(mal_id, episode)
+    control.log(f'Searched ahead for episode {episode} of {mal_id}: {found} providers with sources')
+
+
 @Route('play_movie/*')
 def PLAY_MOVIE(payload, params):
     with Starting() as starting:
@@ -1828,6 +2018,39 @@ def _close_art_picker():
     control.execute('Action(Back)')
     control.execute(f'SetProperty(widgetreload,{int(time.time())},home)')
     control.execute('Container.Refresh')
+
+
+@Route('artwork/*')
+def ARTWORK(payload, params):
+    """The posters and backgrounds there are for a title, for skins: artwork/<MAL id>. Each entry tells in its properties what
+    artwork_sources.artwork() knows: kind (poster or fanart), url, small, source, width, height, language, used, standard. With
+    ?known=1 only the ones it shows, without asking any source."""
+    from resources.lib.ui import artwork_sources
+    mal_id = _picker_mal_id(payload)
+    if not database.get_show_meta(mal_id) or not database.get_show(mal_id):
+        MetaBrowser.get_anime_init(mal_id)
+    items = []
+    for number, picture in enumerate(artwork_sources.artwork(mal_id, only_known=params.get('known') == '1'), 1):
+        item = control.xbmcgui.ListItem(picture['source'], offscreen=True)
+        item.setArt({'thumb': picture['small']})
+        item.setProperties({key: str(value or '') for key, value in picture.items()})
+        items.append((control.addon_url(f'artwork/{mal_id}?n={number}'), item, False))
+    xbmcplugin.addDirectoryItems(control.HANDLE, items, len(items))
+    xbmcplugin.setContent(control.HANDLE, 'files')
+    xbmcplugin.endOfDirectory(control.HANDLE, cacheToDisc=False)
+
+
+@Route('artwork_choose/*')
+def ARTWORK_CHOOSE(payload, params):
+    """Which of them a title shows from now on: artwork_choose/<MAL id>?poster=<addresses, as JSON>&fanart=<the same>. An empty list
+    of addresses: its standard ones; what isn't given stays as it is. The answer is a list without entries, once they are kept."""
+    import time
+    from resources.lib.ui import artwork_sources
+    for kind in artwork_sources.KINDS:
+        if kind in params:
+            artwork_sources.choose(kind, _picker_mal_id(payload), json.loads(params[kind]))
+    control.execute(f'SetProperty(widgetreload,{int(time.time())},home)')
+    xbmcplugin.endOfDirectory(control.HANDLE, cacheToDisc=False)
 
 
 @Route('fanart_select/*')

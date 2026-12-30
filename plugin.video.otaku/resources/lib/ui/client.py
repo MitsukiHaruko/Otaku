@@ -320,6 +320,7 @@ def request(
         use_session=False,
         tls_version=None
 ):
+    control.stop_if_given_up()
     try:
         if not url:
             return

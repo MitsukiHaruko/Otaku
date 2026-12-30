@@ -1,4 +1,5 @@
 import ast
+import concurrent.futures
 import datetime
 import json
 import pickle
@@ -327,10 +328,40 @@ class AniListBrowser(BrowserBase):
             return None
         return self.process_relations_view(relations)
 
-    def get_watch_order(self, mal_id):
-        mal_ids = self.get_watch_order_ids(mal_id)
-        if not mal_ids:
-            return mal_ids
+    def get_more_like_this(self, mal_id, most):
+        """Related titles and then recommended ones, none twice, None if AniList didn't answer."""
+        asked = ((self.get_relations_res, {'idMal': int(mal_id)}), (self.get_recommendations_res, {'idMal': int(mal_id), 'page': 1}))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            relations, recommendations = executor.map(lambda question: database.get(question[0], 24, question[1]), asked)
+        if relations is None and recommendations is None:
+            return None
+        related = sorted(self._related_nodes(relations), key=lambda node: utils.relation(node['relationType'])[0])
+        recommended = [node for edge in (recommendations or {}).get('edges') or [] if (node := edge['node'].get('mediaRecommendation'))]
+        return self.process_watch_order_view(self._each_once(related[:self.RELATED_MOST] + recommended, 'idMal', mal_id)[:most])
+
+    def get_like_ids(self, mal_id):
+        """The titles AniList has as related to this one, the closest first, and then the recommended ones: [{'mal_id', 'relation'}, ...].
+        None if it didn't answer."""
+        query = '''
+        query ($idMal: Int) {
+          Media(idMal: $idMal, type: ANIME) {
+            relations { edges { relationType node { idMal format } } }
+            recommendations(perPage: 25, sort: [RATING_DESC, ID]) { nodes { mediaRecommendation { idMal format } } }
+          }
+        }
+        '''
+        response = client.post(self._BASE_URL, json_data={'query': query, 'variables': {'idMal': int(mal_id)}})
+        if not response:
+            return [] if response.status_code == 404 else None
+        media = ((control.safe_json(response) or {}).get('data') or {}).get('Media')
+        if media is None:
+            return None
+        related = sorted(self._related_nodes(media.get('relations')), key=lambda node: utils.relation(node['relationType'])[0])
+        recommended = [node for item in (media.get('recommendations') or {}).get('nodes') or [] if (node := item.get('mediaRecommendation'))]
+        return [{'mal_id': node['idMal'], 'relation': node.get('relationType')} for node in related + recommended if node.get('idMal')]
+
+    def get_titles(self, mal_ids):
+        """Titles as list entries, in the order of their MAL ids (strings). None if AniList didn't answer."""
         found = {}
         for start in range(0, len(mal_ids), 25):
             ids = [int(i) for i in mal_ids[start:start + 25]]
@@ -340,6 +371,50 @@ class AniListBrowser(BrowserBase):
             found.update((str(m['idMal']), m) for m in media)
         # AniList doesn't have every title MAL has; the missing ones are left out
         return self.process_watch_order_view([found[i] for i in mal_ids if i in found])
+
+    def get_watch_order(self, mal_id):
+        mal_ids = self.get_watch_order_ids(mal_id)
+        return self.get_titles(mal_ids) if mal_ids else mal_ids
+
+    def get_person(self, staff_id, voice, page=1):
+        """What else someone made, best known first: {name, picture, items}, or None if AniList didn't answer.
+        voice: the titles they lent their voice to, else the ones they worked on. The tagline of an item says as what."""
+        person = database.get(self.get_person_res, 168, int(staff_id), bool(voice), int(page))
+        if not person:
+            return person
+        items = self.get_titles(list(person['roles']))
+        if items is None:
+            return None
+        for item in items:
+            item['info']['tagline'] = person['roles'].get(item['info']['UniqueIDs']['mal_id'], '')
+        kind = 'voice' if voice else 'staff'
+        items += self.handle_paging(person['more'], f'person/{staff_id}/{kind}?page=%d', page)
+        return {'name': person['name'], 'picture': person['picture'], 'items': items}
+
+    def get_person_res(self, staff_id, voice, page):
+        query = '''
+        query ($id: Int, $page: Int) {
+          Staff(id: $id) {
+            name { userPreferred }
+            image { large }
+            titles: %s(page: $page, perPage: 25, sort: [POPULARITY_DESC]%s) {
+              pageInfo { hasNextPage }
+              edges { %s node { idMal } }
+            }
+          }
+        }
+        ''' % (('characterMedia', '', 'characters { name { userPreferred } }') if voice else ('staffMedia', ', type: ANIME', 'staffRole'))
+        response = client.post(self._BASE_URL, json_data={'query': query, 'variables': {'id': staff_id, 'page': page}})
+        staff = (control.safe_json(response).get('data') or {}).get('Staff')
+        if not staff:
+            return {} if response.status_code == 404 else None
+        roles = {}  # a person can have several in one title
+        for edge in staff['titles']['edges']:
+            if edge['node'].get('idMal'):
+                said = [c['name']['userPreferred'] for c in edge['characters'] if c] if voice else [edge['staffRole'].partition(' (')[0]]
+                roles.setdefault(str(edge['node']['idMal']), []).extend(said)
+        return {'name': staff['name']['userPreferred'], 'picture': staff['image']['large'], 'more': staff['titles']['pageInfo']['hasNextPage'],
+                'roles': {mal_id: ', '.join(dict.fromkeys(said)) for mal_id, said in roles.items()}}
 
     @staticmethod
     def _normalize_anilist_review_node(node):
@@ -1177,15 +1252,16 @@ class AniListBrowser(BrowserBase):
     def process_relations_view(self, json_res):
         if not json_res or not json_res.get('edges'):
             return []
-        res = []
-        for edge in json_res['edges']:
-            if edge['relationType'] != 'ADAPTATION':
-                tnode = edge['node']
-                tnode['relationType'] = edge['relationType']
-                res.append(tnode)
+        res = self._related_nodes(json_res)
         get_meta.collect_meta(res)
         mapfunc = partial(self.base_anilist_view, completed=self.open_completed())
         return [x for x in map(mapfunc, res) if x]
+
+    @staticmethod
+    def _related_nodes(relations):
+        """The related titles, each with its relation. Not the books: they have numbers of their own, which are other titles here."""
+        return [{**edge['node'], 'relationType': edge['relationType']} for edge in (relations or {}).get('edges') or []
+                if edge['relationType'] != 'ADAPTATION' and edge['node'].get('format') not in ('MANGA', 'NOVEL', 'ONE_SHOT')]
 
     def process_watch_order_view(self, json_res):
         res = json_res or []

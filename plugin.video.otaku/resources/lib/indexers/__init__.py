@@ -3,7 +3,7 @@ import pickle
 from datetime import date
 from functools import partial
 from resources.lib import endpoints
-from resources.lib.ui import database, control, utils
+from resources.lib.ui import database, control, extras, utils
 
 TRACKER_WAIT = 3  # seconds an episode list waits for the tracker
 
@@ -19,7 +19,7 @@ def get_eps_watched(mal_id, kodi_meta):
     if not control.getBool('interface.watchlist.data'):
         return eps_watched
     from resources.lib.WatchlistFlavor import WatchlistFlavor
-    tracker = WatchlistFlavor.get_merged_watchlist_eps_watched(mal_id)
+    tracker = extras.within(TRACKER_WAIT, WatchlistFlavor.get_merged_watchlist_eps_watched, mal_id)
     if tracker is None:
         return eps_watched
     if str(tracker) != str(eps_watched):

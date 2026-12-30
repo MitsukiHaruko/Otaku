@@ -278,9 +278,22 @@ class MalBrowser(BrowserBase):
             control.sleep(int(100 * retries))
         return None
 
-    def _maybe_throttle_burst(self, count):
-        if count % 3 == 0:
-            control.sleep(1000)
+    def _fetch_titles(self, mal_ids):
+        """{MAL id: its data}, without those that can't be had. Three requests a second are allowed; what is cached needs none."""
+        found, asked = {}, 0
+        for mal_id in mal_ids:
+            if not database.is_cached(self.get_base_res, 24, f'{self._BASE_URL}/anime/{mal_id}'):
+                if asked and asked % 3 == 0:
+                    control.sleep(1000)
+                asked += 1
+            data = self._fetch_mal_anime_data(mal_id)
+            if data is not None:
+                found[mal_id] = data
+        return found
+
+    def _list_titles(self, titles):
+        get_meta.collect_meta(titles)
+        return list(map(partial(self.base_mal_view, completed=self.open_completed()), titles))
 
     def get_anime(self, mal_id):
         res = database.get(self.get_base_res, 24, f"{self._BASE_URL}/anime/{mal_id}")
@@ -290,61 +303,29 @@ class MalBrowser(BrowserBase):
         recommendations = database.get(self.get_base_res, 24, f'{self._BASE_URL}/anime/{mal_id}/recommendations')
         if not recommendations:
             return None
-        get_meta.collect_meta(recommendations['data'])
-
-        recommendation_res = []
-        count = 0
-        for recommendation in recommendations['data']:
-            entry = recommendation.get('entry')
-            if entry and entry.get('mal_id'):
-                data = self._fetch_mal_anime_data(entry['mal_id'])
-                if data is not None:
-                    data['votes'] = recommendation.get('votes')
-                    recommendation_res.append(data)
-                count += 1
-                self._maybe_throttle_burst(count)
-
-        mapfunc = partial(self.base_mal_view, completed=self.open_completed())
-        return list(map(mapfunc, recommendation_res))
+        found = self._fetch_titles(item['entry']['mal_id'] for item in recommendations['data'] if (item.get('entry') or {}).get('mal_id'))
+        return self._list_titles(list(found.values()))
 
     def get_relations(self, mal_id):
         relations = database.get(self.get_base_res, 24, f'{self._BASE_URL}/anime/{mal_id}/relations')
         if not relations:
             return None
-        meta_ids = [{'mal_id': entry['mal_id']} for relation in relations['data'] for entry in relation['entry']]
-        get_meta.collect_meta(meta_ids)
+        related = {entry['mal_id']: relation['relation'] for relation in relations['data'] for entry in relation['entry'] if entry['type'] == 'anime'}
+        return self._list_titles([{**data, 'relation': related[found]} for found, data in self._fetch_titles(related).items()])
 
-        relation_res = []
-        count = 0
-        for relation in relations['data']:
-            for entry in relation['entry']:
-                if entry['type'] == 'anime':
-                    data = self._fetch_mal_anime_data(entry['mal_id'])
-                    if data is not None:
-                        data['relation'] = relation['relation']
-                        relation_res.append(data)
-                    count += 1
-                    self._maybe_throttle_burst(count)
-
-        mapfunc = partial(self.base_mal_view, completed=self.open_completed())
-        return list(map(mapfunc, relation_res))
+    def get_more_like_this(self, mal_id, most):
+        """Related titles and then recommended ones, none twice, None if MyAnimeList didn't answer. Each is a request here: not so many."""
+        found = self._mal_more_like_this(self.get_base_res, mal_id, min(most, 18))
+        if not found:
+            return found
+        related = {entry['mal_id']: entry.get('relation') for entry in found}
+        return self._list_titles([{**data, 'relation': related[title]} for title, data in self._fetch_titles(related).items()])
 
     def get_watch_order(self, mal_id):
         mal_ids = self.get_watch_order_ids(mal_id)
         if not mal_ids:
             return mal_ids
-        watch_order_list = []
-        get_meta.collect_meta([{'mal_id': mid} for mid in mal_ids])
-
-        for idx, idmal in enumerate(mal_ids):
-            data = self._fetch_mal_anime_data(idmal)
-            if data is not None:
-                watch_order_list.append(data)
-            if (idx + 1) % 3 == 0:
-                control.sleep(1000)
-
-        mapfunc = partial(self.base_mal_view, completed=self.open_completed())
-        return list(map(mapfunc, watch_order_list))
+        return self._list_titles(list(self._fetch_titles(mal_ids).values()))
 
     def _fetch_jikan_reviews_json(self, mal_id, page):
         try:

@@ -120,7 +120,8 @@ def _fetch_all(mal_id):
         results = list(pool.map(lambda source: _run_source(source, mal_id), _SOURCES))
     for found in results:
         for item in found or []:
-            if item['id'] not in seen:
+            item['id'] = item['id'].strip()  # people type them in on these sites: some have a tab at the end
+            if item['id'] and item['id'] not in seen:
                 seen.add(item['id'])
                 merged.append(item)
     # Cache what we found, or a confirmed "no trailers" when every source answered.
@@ -162,9 +163,11 @@ def list_videos(mal_id):
         thumb = _THUMB.format(video['id'])
         liz = xbmcgui.ListItem(label=video['name'], path=_YT_PLAY + video['id'])
         liz.setProperty('IsPlayable', 'true')
+        liz.setProperty('row.of', mal_id)  # as in Main.py
         liz.setArt({'thumb': thumb, 'icon': thumb, 'poster': thumb})
         xbmcplugin.addDirectoryItem(handle, _YT_PLAY + video['id'], liz, False)
     for url, liz in themes_items:
+        liz.setProperty('row.of', mal_id)
         xbmcplugin.addDirectoryItem(handle, url, liz, False)
     xbmcplugin.setContent(handle, 'videos')
     xbmcplugin.endOfDirectory(handle)
