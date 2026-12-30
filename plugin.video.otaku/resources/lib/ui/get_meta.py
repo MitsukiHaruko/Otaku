@@ -49,18 +49,18 @@ def collect_meta(anime_list):
         # Fetch AniList banners in batch if enabled
         banner_map = {}
         if control.getBool('artwork.banner'):
-            mal_ids = [mal_id for mal_id, _ in anime_to_fetch]
+            mal_ids = [mal_id for mal_id, _, _ in anime_to_fetch]
             from resources.lib.endpoints.anilist import Anilist
             anilist = Anilist()
             banner_map = anilist.get_banners_batch(mal_ids)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=control.max_threads) as executor:
-            futures = [executor.submit(update_meta, mal_id, mtype, banner_map.get(mal_id)) for mal_id, mtype in anime_to_fetch]
+            futures = [executor.submit(update_meta, mal_id, mtype, banner_map.get(mal_id), anime) for mal_id, mtype, anime in anime_to_fetch]
             # Wait for all to complete
             concurrent.futures.wait(futures)
 
 
-def update_meta(mal_id, mtype='tv', anilist_banner=None):
+def update_meta(mal_id, mtype='tv', anilist_banner=None, anime=None):
     """
     Fetch and combine artwork from all providers (Fanart.tv, TMDB, TVDB)
     Respects artwork settings for provider preference and limits
@@ -69,6 +69,7 @@ def update_meta(mal_id, mtype='tv', anilist_banner=None):
         mal_id: MyAnimeList ID
         mtype: Media type ('tv' or 'movies')
         anilist_banner: AniList banner URL (from batch fetch) or None
+        anime: the AniList/MAL entry being listed, used to recognise adult titles
     """
     meta_ids = database.get_mappings(mal_id, 'mal_id')
 
@@ -274,6 +275,10 @@ def _fallback_backgrounds(mal_id, mtype, limit, fetch_series, current):
         for key, value in series_art.items():
             if value and not current.get(key):
                 added[key] = value
+    if not added.get('fanart'):
+        simkl = control.safe_call(artwork_sources.simkl_background, mal_id, log_msg='Simkl image fetch failed')
+        if simkl:
+            added['fanart'] = [simkl]
     if not added.get('fanart'):
         kitsu = control.safe_call(artwork_sources.kitsu_images, mal_id, default={}, log_msg='Kitsu image fetch failed') or {}
         if kitsu.get('cover'):

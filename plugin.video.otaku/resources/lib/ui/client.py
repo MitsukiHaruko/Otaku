@@ -25,6 +25,7 @@ import random
 import re
 import socket
 import ssl
+import string
 import sys
 import threading
 import time
@@ -451,7 +452,8 @@ def request(
             opener = _build_opener(NoRedirectHandler())
             urllib.request.install_opener(opener)
 
-        url = byteify(url.replace(' ', '%20'))
+        # Percent-encode what an address can't carry as is (spaces, accented letters in a title); ASCII stays untouched
+        url = byteify(urllib.parse.quote(url.replace(' ', '%20'), safe=string.printable))
         req = urllib.request.Request(url)
 
         if post is not None:

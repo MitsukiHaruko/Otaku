@@ -598,13 +598,13 @@ def set_videotags(li, info):
         vinfo.setTrailer(trailer)
 
     if uniqueids := info.get('UniqueIDs'):
-        uniqueids = {key: str(value) for key, value in uniqueids.items()}
+        # Only the ids that are known: 'None' as an IMDb number keeps skins and other add-ons from searching by title
+        uniqueids = {key: str(value) for key, value in uniqueids.items() if value is not None}
         vinfo.setUniqueIDs(uniqueids)
         if 'imdb' in uniqueids:
             vinfo.setIMDBNumber(uniqueids['imdb'])
         for key, value in uniqueids.items():
-            if value is not None:
-                li.setProperty(key, str(value))
+            li.setProperty(key, value)
 
     if resume := info.get('resume'):
         vinfo.setResumePoint(float(resume), 1)
@@ -612,6 +612,8 @@ def set_videotags(li, info):
 
 def jsonrpc(json_data):
     return json.loads(xbmc.executeJSONRPC(json.dumps(json_data)))
+
+
 
 
 # ═══════════════════════════════════════════════════════════════════════════
