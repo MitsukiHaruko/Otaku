@@ -197,6 +197,40 @@ def prefetch_watchlist():
         control.log(f'### Watchlist prefetch failed: {e}', 'warning')
 
 
+WATCHLIST_CHECK_INTERVAL = 30  # seconds between checks; each watchlist also has its own minimum (_ACTIVITY_CHECK_SECONDS)
+WATCHLIST_IDLE_CHECKS = 6  # checks without any user input before pausing until the user is back
+WATCHLIST_POLL_INTERVAL = 10  # seconds between looks at the user's activity (local only, no API call)
+# Home window property that changes with the watchlist. A skin widget reloads by itself with it in its path:
+# plugin://<addon id>/next_up?reload=$INFO[Window(Home).Property(<addon id>.watchlist.reload)]
+WATCHLIST_RELOAD_PROPERTY = f'{control.ADDON_ID}.watchlist.reload'
+
+
+def check_watchlist_changes(seen):
+    """Ask each enabled watchlist whether it changed (at most one small request each) and signal the widgets if so.
+
+    seen holds the last known activity per watchlist. It is compared here instead of using the result
+    of the check, because opening a list may have noticed the change first. Returns True on a change.
+    """
+    from resources.lib.WatchlistFlavor import WatchlistFlavor
+    from resources.lib.ui.database import get_watchlist_activity
+
+    changed = False
+    for flavor in WatchlistFlavor.get_enabled_watchlists():
+        name = flavor.flavor_name
+        flavor._should_refresh_cache()
+        stored = get_watchlist_activity(name)
+        if not stored:
+            continue
+        activity = stored['activity_timestamp']
+        if seen.get(name) not in (None, activity):
+            changed = True
+        seen[name] = activity
+    if changed:
+        control.log('### Watchlist changed, reloading widgets')
+        control.homeWindow.setProperty(WATCHLIST_RELOAD_PROPERTY, str(int(time.time())))
+    return changed
+
+
 def prefetch_calendar(keep_fresh=False):
     """Warm the AnimeSchedule cache at Kodi startup. With keep_fresh (the service stays running),
     check hourly and refresh the calendar before it expires, so opening it rarely waits on a fetch."""

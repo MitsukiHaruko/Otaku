@@ -11,6 +11,7 @@ class AniListWLF(WatchlistFlavorBase):
     _URL = "https://graphql.anilist.co"
     _TITLE = "AniList"
     _IMAGE = "anilist.png"
+    _ACTIVITY_CHECK_SECONDS = 25  # the 30 second background check must not be skipped
 
     def __headers(self):
         headers = {
