@@ -360,6 +360,14 @@ def migrate_release_title_filters():
         control.log(f'Failed to migrate release title filters: {e}', 'warning')
 
 
+def migrate_seadex_picks():
+    try:
+        from resources.lib.ui import release_memory
+        release_memory.take_over_seadex_picks()
+    except Exception as e:
+        control.log(f'Failed to take over the SeaDex picks: {e}', 'warning')
+
+
 def load_settings():
     """Load settings into Kodi window properties by parsing settings.xml."""
     import xml.etree.ElementTree as ET

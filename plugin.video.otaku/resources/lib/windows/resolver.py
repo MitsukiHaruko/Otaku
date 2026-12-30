@@ -6,7 +6,8 @@ import urllib.parse
 
 from resources.lib.WatchlistIntegration import watchlist_update_episode
 from resources.lib.debrid import all_debrid, debrid_link, easynews, premiumize, real_debrid, torbox, easydebrid
-from resources.lib.ui import client, control, ffprobe_chapters, source_utils, player
+from resources.lib.ui import artwork_sources, client, control, ffprobe_chapters, release_memory, source_utils, player
+from resources.lib.ui.starting import Starting
 from resources.lib.windows.base_window import BaseWindow
 
 control.sys.path.append(control.dataPath)
@@ -56,11 +57,13 @@ class Resolver(BaseWindow):
         self.mal_id = actionArgs['mal_id']
         # self.season = database.get_episode(self.mal_id)['season']
         self.episode = int(actionArgs.get('episode', 1))
+        self.is_episode = 'episode' in actionArgs
         self.play = actionArgs.get('play')
         self.source_select_close = actionArgs.get('close')
         self.resume = actionArgs.get('resume')
         self.context = actionArgs.get('context')
         self.silent = actionArgs.get('silent')
+        self.starting = actionArgs.get('starting') or Starting()  # a silent start shows its sign instead of this window
         self.params = actionArgs.get('params', {})
         self.abort = False
         self._bad_link_notified = False
@@ -68,58 +71,26 @@ class Resolver(BaseWindow):
         # if self.season:
         #     control.setStr('resolve_season', str(self.season))
 
-        # if self.source_select:
-        #     control.setSetting('last_played_source', str(None))
+    @staticmethod
+    def keeps_busy_dialog(actionArgs):
+        return bool(actionArgs.get('silent'))
 
     def onInit(self):
         self.sources = self.reorder_sources(self.sources)
         self.resolve(self.sources)
 
     def reorder_sources(self, sources):
-        import re
+        """Put the release this show was last watched with first."""
         if len(sources) > 1 and not self.source_select:
-            lp = control.getSetting('last_played_source') or ''
-            # remove any [HASH] blocks (e.g. [E5A85899])
-            lp = re.sub(r'\[[0-9A-Fa-f]{8,}\]', '', lp).strip()
-
-            ep = str(self.episode)
-            L = len(ep)
-
-            # 1) Precompute all offsets where exactly L digits occur in a row
-            digit_positions = [
-                i for i in range(len(lp) - L + 1)
-                if lp[i:i + L].isdigit()
-            ]
-
-            for idx, source in enumerate(sources):
-                # embed/direct-style
-                if source['type'] in ['embed', 'direct']:
-                    key = source['provider'] + " " + " ".join(map(str, source['info']))
-                    if key == lp:
-                        sources[0], sources[idx] = sources[idx], sources[0]
-                        break
-
-                # torrent-style
-                elif source['type'] in ['torrent', 'torrent (uncached)', 'cloud', 'hoster', 'local']:
-                    rel = str(source['release_title'])
-                    # strip hashes from the release title too
-                    rel = re.sub(r'\[[0-9A-Fa-f]{8,}\]', '', rel).strip()
-
-                    # 2) exact match fallback
-                    if rel == lp:
-                        sources[0], sources[idx] = sources[idx], sources[0]
-                        break
-
-                    # 3) try each digit-run position
-                    for pos in digit_positions:
-                        if rel.startswith(lp[:pos]) and rel.endswith(lp[pos + L:]):
-                            sources[0], sources[idx] = sources[idx], sources[0]
-                            idx = None
-                            break
-                    if idx is None:
-                        break
-
+            source = release_memory.find(self.mal_id, self.episode, sources)
+            if source:
+                return [source] + [s for s in sources if s is not source]
         return sources
+
+    def _remember_release(self):
+        """Remember what the user picked. Automatic picks only count while nothing is remembered."""
+        if self.is_episode and (self.source_select or not release_memory.recall(self.mal_id)):
+            release_memory.remember(self.mal_id, self.episode, self.return_data['source'], picked=self.source_select)
 
     def resolve(self, sources):
         """Optimized resolve with reduced property updates"""
@@ -132,9 +103,12 @@ class Resolver(BaseWindow):
             self._update_source_properties(i)
 
             if 'uncached' in i['type']:
+                self.starting.hide()  # it asks first, and shows the progress in a dialog
                 stream_link = self.resolve_uncache(i)
                 if stream_link:
                     self.return_data['link'] = stream_link
+                    if self.silent:
+                        self.starting.show()
                     break
 
             if i['type'] in ['torrent', 'cloud', 'hoster']:
@@ -174,7 +148,12 @@ class Resolver(BaseWindow):
         if self.return_data.get('local'):
             self.return_data['linkinfo'] = self.return_data
         else:
-            self.return_data['linkinfo'] = self.prefetch_play_link(self.return_data['link'])
+            try:
+                self.return_data['linkinfo'] = self.prefetch_play_link(self.return_data['link'])
+            except Exception as e:
+                if not self.silent:
+                    raise
+                control.log(f"The link doesn't answer: {e}", 'warning')
 
         ffprobe_chapters.attach_to_linkinfo(self.return_data.get('linkinfo'))
 
@@ -182,6 +161,7 @@ class Resolver(BaseWindow):
             self.return_data = False
 
         if self.play and isinstance(self.return_data, dict):
+            self._remember_release()
             self._handle_playback()
         else:
             self.close()
@@ -274,8 +254,11 @@ class Resolver(BaseWindow):
 
         # Monitor playback start
         monitor = Monitor()
-        for _ in range(30):
-            if monitor.waitForAbort(1) or monitor.playbackerror or monitor.abortRequested():
+        for _ in range(300):  # up to 30 seconds
+            if self.starting.canceled:
+                self.abort = True
+                break
+            if monitor.waitForAbort(0.1) or monitor.playbackerror or monitor.is_over():
                 xbmcplugin.setResolvedUrl(control.HANDLE, False, item)
                 control.playList.clear()
                 self.abort = True
